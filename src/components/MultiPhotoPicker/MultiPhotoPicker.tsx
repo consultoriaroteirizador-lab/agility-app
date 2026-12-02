@@ -28,6 +28,8 @@ export type MultiPhotoPickerProps = {
   photoSize?: number;
   /** Passa SÓ a foto da câmera por aqui antes de `onPhotosChange` (carimbo do comprovante). */
   processCapture?: (asset: ImagePicker.ImagePickerAsset) => Promise<ImagePicker.ImagePickerAsset>;
+  /** `true` enquanto `processCapture` roda: a tela trava avançar/voltar até a foto entrar. */
+  onBusyChange?: (busy: boolean) => void;
 };
 
 const SCREEN_WIDTH = Dimensions.get('window').width;
@@ -46,6 +48,7 @@ export default function MultiPhotoPicker({
   backgroundColor = 'transparent',
   photoSize = PHOTO_SIZE,
   processCapture,
+  onBusyChange,
 }: MultiPhotoPickerProps) {
   const { colors, borderRadii } = useAppTheme();
 
@@ -63,6 +66,16 @@ export default function MultiPhotoPicker({
   useEffect(() => {
     photosRef.current = photos;
   }, [photos]);
+  // A tela saiu com o carimbo pendente: o stamper devolve a foto ORIGINAL (sem
+  // carimbo), e `onPhotosChange` pode ser de um estado que sobrevive à tela
+  // (`ParadaContext.setPhotos`). Essa foto é descartada, não anexada.
+  const montadoRef = useRef(true);
+  useEffect(() => {
+    montadoRef.current = true;
+    return () => {
+      montadoRef.current = false;
+    };
+  }, []);
 
   const requestPermission = async () => {
     const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
@@ -112,11 +125,14 @@ export default function MultiPhotoPicker({
         return;
       }
       setCarimbando(true);
+      onBusyChange?.(true);
       try {
         const foto = await processCapture(result.assets[0]);
-        onPhotosChange([...photosRef.current, foto]);
+        if (montadoRef.current) onPhotosChange([...photosRef.current, foto]);
       } finally {
-        setCarimbando(false);
+        // A tela é avisada mesmo com o picker desmontado: não pode ficar travada.
+        if (montadoRef.current) setCarimbando(false);
+        onBusyChange?.(false);
       }
     }
   };

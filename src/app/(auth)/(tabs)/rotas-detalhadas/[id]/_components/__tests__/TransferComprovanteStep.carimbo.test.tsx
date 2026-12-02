@@ -12,8 +12,13 @@ jest.mock('@/components', () => {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const { View } = require('react-native');
     const casca = (props: { children?: unknown }) => createElement(View, null, props.children);
-    return { ActivityIndicator: () => null, Box: casca, Button: () => null, Input: () => null, Text: casca, TouchableOpacityBox: casca };
+    const button = (props: { title: string; disabled?: boolean }) => {
+        mockButtons[props.title] = props;
+        return null;
+    };
+    return { ActivityIndicator: () => null, Box: casca, Button: button, Input: () => null, Text: casca, TouchableOpacityBox: casca };
 });
+let mockButtons: Record<string, { disabled?: boolean }> = {};
 jest.mock('@/components/DocumentCollectionForm', () => ({ DocumentCollectionForm: () => null }));
 jest.mock('@/components/Modal/Modal', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/components/SignatureCanvas', () => ({ SignatureCanvas: () => null }));
@@ -28,7 +33,21 @@ jest.mock('@/domain/agility/service/serviceUploadUtils', () => ({
     uploadBase64Signature: jest.fn(),
     uploadMultipleServicePhotos: jest.fn(),
 }));
-jest.mock('@/domain/agility/driver/useCase', () => ({ useGetMe: () => ({ me: null }) }));
+// Entrega toda opcional: o submit fica habilitado sem nada preenchido, e o teste
+// da trava enxerga só o efeito do carimbo.
+const mockMe = {
+    companyFeatures: {
+        completionRequirements: {
+            delivery: {
+                recipientType: 'OPTIONAL',
+                recipientIdentity: 'OPTIONAL',
+                signature: 'OPTIONAL',
+                photos: { mode: 'OPTIONAL', min: 1 },
+            },
+        },
+    },
+};
+jest.mock('@/domain/agility/driver/useCase', () => ({ useGetMe: () => ({ me: mockMe }) }));
 jest.mock('../TransferOrderList', () => ({ TransferOrderList: () => null }));
 
 const mockParadas = [
@@ -100,5 +119,22 @@ describe('TransferComprovanteStep — carimbo', () => {
         expect(props).not.toBeNull();
         expect(props!.allowGallery).not.toBe(false);
         expect(props!.processCapture).toBeUndefined();
+    });
+
+    it('enquanto a foto é carimbada, "Registrar entrega da carga" e "Voltar" ficam travados; depois voltam', () => {
+        mockStampEnabled = true;
+        mockButtons = {};
+        const { props } = render();
+        expect(mockButtons['Registrar entrega da carga'].disabled).toBe(false);
+        expect(mockButtons['Voltar'].disabled).toBeFalsy();
+
+        const onBusyChange = props!.onBusyChange as (busy: boolean) => void;
+        act(() => onBusyChange(true));
+        expect(mockButtons['Registrar entrega da carga'].disabled).toBe(true);
+        expect(mockButtons['Voltar'].disabled).toBe(true);
+
+        act(() => onBusyChange(false));
+        expect(mockButtons['Registrar entrega da carga'].disabled).toBe(false);
+        expect(mockButtons['Voltar'].disabled).toBeFalsy();
     });
 });

@@ -60,6 +60,12 @@ describe('buildStampLines', () => {
         const l = buildStampLines({ ...base, notasFiscais: ['NF. 10', 'Nfº 11'] })
         expect(l[3]).toBe('DOC: NF 10, 11')
     })
+    it('prefixo NF-e / NFe / nfe: vira só o número', () => {
+        expect(buildStampLines({ ...base, notasFiscais: ['NFe 4512', 'NF-e 4513'] })[3]).toBe('DOC: NF 4512, 4513')
+        expect(buildStampLines({ ...base, notasFiscais: ['nfe: 4514', 'NF-e: 4515', 'NFE4516'] })[3]).toBe(
+            'DOC: NF 4514, 4515, 4516'
+        )
+    })
     it('todas vazias: 3 linhas', () => {
         const l = buildStampLines({ ...base, notasFiscais: [null, '', '  ', 'NF'] })
         expect(l).toHaveLength(3)

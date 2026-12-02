@@ -123,7 +123,7 @@ describe('useProofStamper', () => {
         expect(mockManipulate).toHaveBeenCalledWith(
             'file://camera.jpg',
             [{ resize: { height: 1024 } }],
-            expect.objectContaining({ compress: 0.8, format: 'jpeg' }),
+            expect.objectContaining({ compress: 0.9, format: 'jpeg' }),
         );
         // A faixa está no canvas antes da captura.
         const textos = renderer.root.findAll((n) => n.props.children === 'GPS indisponível');
@@ -133,8 +133,12 @@ describe('useProofStamper', () => {
 
         expect(mockCapture).toHaveBeenCalledWith(
             expect.anything(),
-            expect.objectContaining({ format: 'jpg', quality: 0.8, width: 768, height: 1024 }),
+            expect.objectContaining({ format: 'jpg', quality: 0.9 }),
         );
+        // Sem width/height: no iOS eles são pontos (multiplicados pela escala da tela); o
+        // tamanho em px já sai do layout em dp = px / PixelRatio.
+        expect(mockCapture.mock.calls[0][1]).not.toHaveProperty('width');
+        expect(mockCapture.mock.calls[0][1]).not.toHaveProperty('height');
         expect(resultado).toEqual(
             expect.objectContaining({ uri: 'file://carimbada.jpg', width: 768, height: 1024, mimeType: 'image/jpeg' }),
         );
@@ -204,9 +208,16 @@ describe('useProofStamper', () => {
         const renderer = montar();
 
         const resultados: string[] = [];
+        const tamanhos: string[] = [];
         act(() => {
-            void api.stampAsset(ORIGINAL, ['a'], CTX).then((r) => resultados.push(r.uri));
-            void api.stampAsset({ ...ORIGINAL, uri: 'file://camera2.jpg' }, ['b'], CTX).then((r) => resultados.push(r.uri));
+            void api.stampAsset(ORIGINAL, ['a'], CTX).then((r) => {
+                resultados.push(r.uri);
+                tamanhos.push(`${r.width}x${r.height}`);
+            });
+            void api.stampAsset({ ...ORIGINAL, uri: 'file://camera2.jpg' }, ['b'], CTX).then((r) => {
+                resultados.push(r.uri);
+                tamanhos.push(`${r.width}x${r.height}`);
+            });
         });
         await flush();
         // Só um desenho por vez.
@@ -217,10 +228,8 @@ describe('useProofStamper', () => {
 
         await carregarImagem(renderer);
         expect(resultados).toEqual(['file://um.jpg', 'file://dois.jpg']);
-        expect(mockCapture).toHaveBeenLastCalledWith(
-            expect.anything(),
-            expect.objectContaining({ width: 1024, height: 768 }),
-        );
+        // Cada asset informa o tamanho da SUA imagem reduzida.
+        expect(tamanhos).toEqual(['768x1024', '1024x768']);
     });
 
     it('desenho que não termina em 10 s → devolve o original', async () => {

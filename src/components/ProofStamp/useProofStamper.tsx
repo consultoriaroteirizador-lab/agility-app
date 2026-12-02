@@ -12,6 +12,8 @@ const TIMEOUT_MS = 10000;
 /** Tamanho da fonte da faixa em relação à largura da imagem. */
 const FONTE_POR_LARGURA = 0.028;
 const FUNDO_FAIXA = 'rgba(0, 0, 0, 0.6)';
+/** Redução e captura: a foto passa por dois JPEG aqui e um terceiro no upload. */
+const QUALIDADE_INTERMEDIARIA = 0.9;
 
 /** Vai junto no log de falha: sem ele não dá para saber de qual pedido era a foto. */
 export interface StampContext {
@@ -83,7 +85,8 @@ function criarFila(
 
     const resize = longSideResize(pedido.asset.width, pedido.asset.height);
     ImageManipulator.manipulateAsync(pedido.asset.uri, resize ? [{ resize }] : [], {
-      compress: 0.8,
+      // Etapa intermediária: a compressão final é a do upload (`compressImage`).
+      compress: QUALIDADE_INTERMEDIARIA,
       format: ImageManipulator.SaveFormat.JPEG,
     })
       .then((reduzida) => {
@@ -125,11 +128,13 @@ function criarFila(
           falhar(pedido, new Error('canvas do carimbo não montado'));
           return;
         }
+        // Sem `width`/`height`: no iOS o view-shot os trata como pontos e multiplica
+        // pela escala da tela (sairia ~3x maior). O canvas já está em dp = px /
+        // PixelRatio, então a captura sai com `desenho.width × desenho.height` px
+        // nas duas plataformas. Só o aparelho confirma.
         captureRef(view, {
           format: 'jpg',
-          quality: 0.8,
-          width: desenho.width,
-          height: desenho.height,
+          quality: QUALIDADE_INTERMEDIARIA,
           result: 'tmpfile',
         })
           .then((uri) =>

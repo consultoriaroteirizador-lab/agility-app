@@ -30,7 +30,8 @@ export function formatStampTime(d: Date): string {
 }
 
 function normalizeNf(nf: string | null | undefined): string {
-  return (nf ?? '').trim().replace(/^nf[\s.\-º°]*/i, '').trim()
+  // "NF", "NF-e", "NFe", "nfe:" — o `e` opcional some junto com o prefixo.
+  return (nf ?? '').trim().replace(/^nf(-?e)?[\s.\-º°:]*/i, '').trim()
 }
 
 function buildDocLine(notasFiscais: StampInput['notasFiscais']): string | null {

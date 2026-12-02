@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 
 import { Box, Button, Input, ScreenBase, Text } from '@/components';
 import { ButtonBack } from '@/components/Button/ButtonBack';
@@ -67,6 +67,8 @@ export function SharedEtapaDados({ serviceType }: SharedEtapaDadosProps) {
 
   // Carimbo ligado no fluxo: a foto só sai da câmera, já carimbada.
   const carimbo = useStampedCapture(serviceType, pedidosDaParada, serviceId);
+  // Foto sendo carimbada: avançar ou voltar agora deixaria a foto para trás.
+  const [fotoOcupada, setFotoOcupada] = useState(false);
 
   const documentData: DocumentData = {
     recipientName: recipient?.nome || '',
@@ -88,10 +90,11 @@ export function SharedEtapaDados({ serviceType }: SharedEtapaDadosProps) {
   // oculta, "voltar" nao existe mais como etapa 3 — devolve o motorista ao
   // ponto de decisao (etapa 2) e reabre a pergunta ("Entreguei?").
   const handleBack = useCallback(() => {
+    if (fotoOcupada) return;
     const { etapa, resetDelivered } = resolvePreviousStep({ from: 'data', requirements });
     setEtapa(etapa);
     if (resetDelivered) setDelivered(false);
-  }, [setEtapa, setDelivered, requirements]);
+  }, [fotoOcupada, setEtapa, setDelivered, requirements]);
 
   const { canProceed, missing } = useMemo(
     () =>
@@ -107,6 +110,7 @@ export function SharedEtapaDados({ serviceType }: SharedEtapaDadosProps) {
   );
 
   const handleNext = () => {
+    if (fotoOcupada) return;
     if (!canProceed) {
       showToast({ message: `Preencha os campos obrigatórios: ${missing.join(', ')}`, type: 'error' });
       return;
@@ -116,7 +120,7 @@ export function SharedEtapaDados({ serviceType }: SharedEtapaDadosProps) {
 
   return (
     <ScreenBase
-      buttonLeft={<ButtonBack onPress={handleBack} />}
+      buttonLeft={<ButtonBack onPress={handleBack} disabled={fotoOcupada} />}
       title={
         <Text preset="textTitleScreen" fontWeightPreset="bold" color="colorTextPrimary">
           {labels.title}
@@ -182,6 +186,7 @@ export function SharedEtapaDados({ serviceType }: SharedEtapaDadosProps) {
                   allowCamera={true}
                   allowGallery={!carimbo.enabled}
                   processCapture={carimbo.processCapture}
+                  onBusyChange={setFotoOcupada}
                   labelPreset="textParagraph"
                   padding="y4"
                   backgroundColor="gray50"
@@ -207,7 +212,7 @@ export function SharedEtapaDados({ serviceType }: SharedEtapaDadosProps) {
                 title="Próximo"
                 onPress={handleNext}
                 width={measure.x330}
-                disabled={!canProceed}
+                disabled={!canProceed || fotoOcupada}
               />
               {!canProceed && (
                 <Text preset="text12" color="primary100" textAlign="center" marginTop="y8">

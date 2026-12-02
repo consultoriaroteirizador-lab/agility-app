@@ -13,10 +13,22 @@ jest.mock('@/components', () => {
     const { createElement } = require('react');
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const { View } = require('react-native');
-    const casca = (props: { children?: unknown; title?: unknown }) => createElement(View, null, props.title, props.children);
-    return { Box: casca, Button: () => null, Input: () => null, ScreenBase: casca, Text: casca };
+    const casca = (props: { children?: unknown; title?: unknown; buttonLeft?: unknown }) =>
+        createElement(View, null, props.buttonLeft, props.title, props.children);
+    const button = (props: { title: string; disabled?: boolean }) => {
+        mockButtons[props.title] = props;
+        return null;
+    };
+    return { Box: casca, Button: button, Input: () => null, ScreenBase: casca, Text: casca };
 });
-jest.mock('@/components/Button/ButtonBack', () => ({ ButtonBack: () => null }));
+let mockButtons: Record<string, { disabled?: boolean }> = {};
+let mockBackProps: { disabled?: boolean } | null = null;
+jest.mock('@/components/Button/ButtonBack', () => ({
+    ButtonBack: (props: { disabled?: boolean }) => {
+        mockBackProps = props;
+        return null;
+    },
+}));
 jest.mock('@/components/DocumentCollectionForm', () => ({ DocumentCollectionForm: () => null }));
 jest.mock('@/components/Modal/Modal', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/components/SignatureCanvas', () => ({ SignatureCanvas: () => null }));
@@ -58,8 +70,15 @@ jest.mock('../../../_context/ParadaContext', () => ({
         setDelivered: jest.fn(),
         setSignature: jest.fn(),
         setPhotos: jest.fn(),
+        // Entrega toda opcional: "Próximo" fica habilitado sem nada preenchido, e o
+        // teste da trava enxerga só o efeito do carimbo.
         completionRequirements: {
-            delivery: mockDefaultFlow,
+            delivery: {
+                recipientType: 'OPTIONAL',
+                recipientIdentity: 'OPTIONAL',
+                signature: 'OPTIONAL',
+                photos: { mode: 'OPTIONAL', min: 1, stamp: false },
+            },
             pickup: mockDefaultFlow,
             service: mockDefaultFlow,
         },
@@ -97,5 +116,22 @@ describe('SharedEtapaDados — carimbo', () => {
         expect(props).not.toBeNull();
         expect(props!.allowGallery).not.toBe(false);
         expect(props!.processCapture).toBeUndefined();
+    });
+
+    it('enquanto a foto é carimbada, "Próximo" e "Voltar" ficam travados; depois voltam', () => {
+        mockStampEnabled = true;
+        mockButtons = {};
+        const props = render();
+        expect(mockButtons['Próximo'].disabled).toBe(false);
+        expect(mockBackProps!.disabled).toBeFalsy();
+
+        const onBusyChange = props!.onBusyChange as (busy: boolean) => void;
+        act(() => onBusyChange(true));
+        expect(mockButtons['Próximo'].disabled).toBe(true);
+        expect(mockBackProps!.disabled).toBe(true);
+
+        act(() => onBusyChange(false));
+        expect(mockButtons['Próximo'].disabled).toBe(false);
+        expect(mockBackProps!.disabled).toBeFalsy();
     });
 });

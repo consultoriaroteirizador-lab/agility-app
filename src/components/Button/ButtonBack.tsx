@@ -6,11 +6,12 @@ import { LocalIconButton } from "./LocalIconButton";
 
 interface ButtonBackProps {
     onPress?: () => void
+    disabled?: boolean
 }
 
-export function ButtonBack({ onPress }: ButtonBackProps) {
+export function ButtonBack({ onPress, disabled }: ButtonBackProps) {
 
     return (
-        <LocalIconButton size={measure.y18} onPress={onPress ?? router.back} iconName="backArrow" color="primary100" />
+        <LocalIconButton size={measure.y18} onPress={onPress ?? router.back} disabled={disabled} iconName="backArrow" color="primary100" />
     )
 }
