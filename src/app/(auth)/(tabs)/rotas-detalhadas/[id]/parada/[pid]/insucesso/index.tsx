@@ -11,7 +11,7 @@ import type { OrderOccurrenceReasonResponse } from '@/domain/agility/order-occur
 import { useFindOccurrenceReasons } from '@/domain/agility/order-occurrence-reason/useCase';
 import type { ApplyOccurrenceRequest } from '@/domain/agility/service/dto';
 import { serviceService } from '@/domain/agility/service/serviceService';
-import { useFindOneService, useFindServicesByRoutingId, useRegisterOccurrence } from '@/domain/agility/service/useCase';
+import { useFindOneService, useFindServicesByRoutingId, useGetServiceDraft, useRegisterOccurrence } from '@/domain/agility/service/useCase';
 import { KEY_SERVICES, moneyChangedKeys, routeStopChangedKeys } from '@/domain/queryKeys';
 import { loadOccurrenceReasonsMirror } from '@/services/storage/occurrenceReasonsStorage';
 import { clearParadaDraft } from '@/services/storage/paradaDraftStorage';
@@ -22,6 +22,7 @@ import { resolvePedidosDaParada } from '../../../_utils';
 import { getCurrentCoords } from '../_hooks/getCurrentCoords';
 import { useDestinoAposNota } from '../_hooks/useDestinoAposNota';
 import { useInsucessoDraft } from '../_hooks/useInsucessoDraft';
+import { stampFlowFor, useStampedCapture } from '../_hooks/useStampedCapture';
 import { clearParadaDraftEverywhere } from '../_utils/paradaDraftCleanup';
 
 import { coordsParaOcorrencia } from './occurrenceLocation';
@@ -49,6 +50,15 @@ function FalhaScreenContent() {
     [routeServices, serviceId],
   );
   const navegarAposFecharNota = useDestinoAposNota(pedidosDaParada, serviceId, rotaId);
+
+  // Carimbo da foto: vale o `stamp` do fluxo da nota. Sem `ParadaProvider` aqui,
+  // a perna do TRANSFER vem do rascunho do servidor (mesma query que o
+  // `useInsucessoDraft` já faz — o react-query dedupa).
+  const { draft: serviceDraft } = useGetServiceDraft(serviceId);
+  const carimbo = useStampedCapture(
+    stampFlowFor(service?.serviceType, serviceDraft?.transferLeg),
+    pedidosDaParada,
+  );
 
   const {
     selectedReason,
@@ -207,7 +217,8 @@ function FalhaScreenContent() {
       });
 
       if (!result.canceled && result.assets[0]) {
-        addPhotos([result.assets[0]]);
+        const foto = carimbo.processCapture ? await carimbo.processCapture(result.assets[0]) : result.assets[0];
+        addPhotos([foto]);
       }
     } catch (error) {
       console.error('Erro ao tirar foto:', error);
@@ -405,18 +416,21 @@ function FalhaScreenContent() {
                   </Box>
                 ))}
                 <Box flexDirection="row" gap="x8">
-                  <TouchableOpacityBox
-                    width={measure.x70}
-                    height={measure.y70}
-                    borderWidth={measure.m1}
-                    borderColor="gray300"
-                    borderRadius="s8"
-                    justifyContent="center"
-                    alignItems="center"
-                    onPress={handlePickImage}
-                  >
-                    <Text preset="text24" color="gray400">+</Text>
-                  </TouchableOpacityBox>
+                  {/* Carimbo ligado: a foto só sai da câmera (a da galeria não teria carimbo). */}
+                  {!carimbo.enabled && (
+                    <TouchableOpacityBox
+                      width={measure.x70}
+                      height={measure.y70}
+                      borderWidth={measure.m1}
+                      borderColor="gray300"
+                      borderRadius="s8"
+                      justifyContent="center"
+                      alignItems="center"
+                      onPress={handlePickImage}
+                    >
+                      <Text preset="text24" color="gray400">+</Text>
+                    </TouchableOpacityBox>
+                  )}
                   <TouchableOpacityBox
                     width={measure.x70}
                     height={measure.y70}
@@ -446,6 +460,8 @@ function FalhaScreenContent() {
             </Box>
           </Box>
         </ScrollView>
+
+        {carimbo.canvas}
       </Box>
     </ScreenBase>
 

@@ -12,6 +12,7 @@ import { useToastService } from '@/services/Toast/useToast';
 import { measure } from '@/theme';
 
 import { useParada } from '../../_context/ParadaContext';
+import { useStampedCapture } from '../../_hooks/useStampedCapture';
 import { resolvePreviousStep } from '../../_utils/completionStep';
 import { validateCompletion } from '../../_utils/completionValidation';
 
@@ -60,7 +61,11 @@ export function SharedEtapaDados({ serviceType }: SharedEtapaDadosProps) {
     setPhotos,
     completionRequirements,
     hasFormGroups,
+    pedidosDaParada,
   } = useParada();
+
+  // Carimbo ligado no fluxo: a foto só sai da câmera, já carimbada.
+  const carimbo = useStampedCapture(serviceType, pedidosDaParada);
 
   const documentData: DocumentData = {
     recipientName: recipient?.nome || '',
@@ -174,6 +179,8 @@ export function SharedEtapaDados({ serviceType }: SharedEtapaDadosProps) {
                   uploadProgress={uploadProgress}
                   label="Fotos"
                   allowCamera={true}
+                  allowGallery={!carimbo.enabled}
+                  processCapture={carimbo.processCapture}
                   labelPreset="textParagraph"
                   padding="y4"
                   backgroundColor="gray50"
@@ -233,6 +240,8 @@ export function SharedEtapaDados({ serviceType }: SharedEtapaDadosProps) {
             />
           </Box>
         </Modal>
+
+        {carimbo.canvas}
       </Box>
     </ScreenBase>
   );

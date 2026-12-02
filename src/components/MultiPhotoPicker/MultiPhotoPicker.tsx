@@ -1,5 +1,5 @@
-import React from 'react';
-import { FlatList, Dimensions, Image as RNImage, TouchableOpacity, View } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, FlatList, Dimensions, Image as RNImage, TouchableOpacity, View } from 'react-native';
 
 import * as ImagePicker from 'expo-image-picker';
 
@@ -26,6 +26,8 @@ export type MultiPhotoPickerProps = {
   backgroundColor?: string;
   /** Lado do quadrado de cada foto/botão em px. Default: (largura da tela - 64) / 3. */
   photoSize?: number;
+  /** Passa SÓ a foto da câmera por aqui antes de `onPhotosChange` (carimbo do comprovante). */
+  processCapture?: (asset: ImagePicker.ImagePickerAsset) => Promise<ImagePicker.ImagePickerAsset>;
 };
 
 const SCREEN_WIDTH = Dimensions.get('window').width;
@@ -43,6 +45,7 @@ export default function MultiPhotoPicker({
   padding = 'm12',
   backgroundColor = 'transparent',
   photoSize = PHOTO_SIZE,
+  processCapture,
 }: MultiPhotoPickerProps) {
   const { colors, borderRadii } = useAppTheme();
 
@@ -51,6 +54,15 @@ export default function MultiPhotoPicker({
   // reproduz exatamente o tamanho de hoje no default (~99dp * 0.32 ≈ 32), então
   // nenhuma tela que não passa `photoSize` muda de aparência.
   const iconSize = Math.round(photoSize * 0.32);
+
+  // `processCapture` leva segundos (GPS + desenho do carimbo): nesse meio-tempo a
+  // câmera fica bloqueada e a foto entra na lista ATUAL, não na de quando o
+  // motorista tocou — senão uma foto removida voltaria ou outra se perderia.
+  const [carimbando, setCarimbando] = useState(false);
+  const photosRef = useRef(photos);
+  useEffect(() => {
+    photosRef.current = photos;
+  }, [photos]);
 
   const requestPermission = async () => {
     const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
@@ -80,7 +92,7 @@ export default function MultiPhotoPicker({
   };
 
   const takePhoto = async () => {
-    if (!allowCamera) return;
+    if (!allowCamera || carimbando) return;
 
     const { status } = await ImagePicker.requestCameraPermissionsAsync();
     if (status !== 'granted') {
@@ -95,7 +107,17 @@ export default function MultiPhotoPicker({
     });
 
     if (!result.canceled && result.assets && result.assets[0]) {
-      onPhotosChange([...photos, result.assets[0]]);
+      if (!processCapture) {
+        onPhotosChange([...photos, result.assets[0]]);
+        return;
+      }
+      setCarimbando(true);
+      try {
+        const foto = await processCapture(result.assets[0]);
+        onPhotosChange([...photosRef.current, foto]);
+      } finally {
+        setCarimbando(false);
+      }
     }
   };
 
@@ -249,6 +271,7 @@ export default function MultiPhotoPicker({
     return (
       <TouchableOpacity
         onPress={takePhoto}
+        disabled={carimbando}
         style={{
           width: photoSize,
           height: photoSize,
@@ -260,7 +283,11 @@ export default function MultiPhotoPicker({
           alignItems: 'center',
         }}
       >
-        <Icon name="photo-camera" size={iconSize} color="gray700" />
+        {carimbando ? (
+          <ActivityIndicator color={colors.gray700} />
+        ) : (
+          <Icon name="photo-camera" size={iconSize} color="gray700" />
+        )}
       </TouchableOpacity>
     );
   };
