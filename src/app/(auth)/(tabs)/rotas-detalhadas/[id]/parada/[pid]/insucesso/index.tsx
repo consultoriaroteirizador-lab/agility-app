@@ -11,7 +11,7 @@ import type { OrderOccurrenceReasonResponse } from '@/domain/agility/order-occur
 import { useFindOccurrenceReasons } from '@/domain/agility/order-occurrence-reason/useCase';
 import type { ApplyOccurrenceRequest } from '@/domain/agility/service/dto';
 import { serviceService } from '@/domain/agility/service/serviceService';
-import { useFindOneService, useFindServicesByRoutingId, useRegisterOccurrence } from '@/domain/agility/service/useCase';
+import { useFindOneService, useFindServicesByRoutingId, useGetServiceDraft, useRegisterOccurrence } from '@/domain/agility/service/useCase';
 import { KEY_SERVICES, moneyChangedKeys, routeStopChangedKeys } from '@/domain/queryKeys';
 import { loadOccurrenceReasonsMirror } from '@/services/storage/occurrenceReasonsStorage';
 import { clearParadaDraft } from '@/services/storage/paradaDraftStorage';
@@ -22,6 +22,7 @@ import { resolvePedidosDaParada } from '../../../_utils';
 import { getCurrentCoords } from '../_hooks/getCurrentCoords';
 import { useDestinoAposNota } from '../_hooks/useDestinoAposNota';
 import { useInsucessoDraft } from '../_hooks/useInsucessoDraft';
+import { stampFlowFor, useStampedCapture } from '../_hooks/useStampedCapture';
 import { clearParadaDraftEverywhere } from '../_utils/paradaDraftCleanup';
 
 import { coordsParaOcorrencia } from './occurrenceLocation';
@@ -49,6 +50,19 @@ function FalhaScreenContent() {
     [routeServices, serviceId],
   );
   const navegarAposFecharNota = useDestinoAposNota(pedidosDaParada, serviceId, rotaId);
+
+  // Carimbo da foto: vale o `stamp` do fluxo da nota. Sem `ParadaProvider` aqui,
+  // a perna do TRANSFER vem do rascunho do servidor (mesma query que o
+  // `useInsucessoDraft` já faz — o react-query dedupa).
+  const { draft: serviceDraft } = useGetServiceDraft(serviceId);
+  const carimbo = useStampedCapture(
+    stampFlowFor(service?.serviceType, serviceDraft?.transferLeg),
+    pedidosDaParada,
+    serviceId,
+  );
+  // Carimbo em curso (GPS de até 5 s + desenho): câmera e "Registrar insucesso"
+  // travados, senão a ocorrência seria registrada antes de a foto entrar.
+  const [carimbando, setCarimbando] = useState(false);
 
   const {
     selectedReason,
@@ -193,6 +207,7 @@ function FalhaScreenContent() {
 
   // Função para tirar foto com a câmera
   const handleTakePhoto = async () => {
+    if (carimbando) return;
     try {
       const { status } = await ImagePicker.requestCameraPermissionsAsync();
       if (status !== 'granted') {
@@ -207,7 +222,16 @@ function FalhaScreenContent() {
       });
 
       if (!result.canceled && result.assets[0]) {
-        addPhotos([result.assets[0]]);
+        if (!carimbo.processCapture) {
+          addPhotos([result.assets[0]]);
+          return;
+        }
+        setCarimbando(true);
+        try {
+          addPhotos([await carimbo.processCapture(result.assets[0])]);
+        } finally {
+          setCarimbando(false);
+        }
       }
     } catch (error) {
       console.error('Erro ao tirar foto:', error);
@@ -216,6 +240,7 @@ function FalhaScreenContent() {
   };
 
   const handleSubmit = async () => {
+    if (carimbando) return;
     // Só submete um motivo confirmado no catálogo CARREGADO. Cobre o caso
     // offline-nunca-cacheado + draft antigo (enum legado ou motivo desativado):
     // sem catálogo carregado, `options` é vazio e o guard de reset (efeito acima)
@@ -405,18 +430,21 @@ function FalhaScreenContent() {
                   </Box>
                 ))}
                 <Box flexDirection="row" gap="x8">
-                  <TouchableOpacityBox
-                    width={measure.x70}
-                    height={measure.y70}
-                    borderWidth={measure.m1}
-                    borderColor="gray300"
-                    borderRadius="s8"
-                    justifyContent="center"
-                    alignItems="center"
-                    onPress={handlePickImage}
-                  >
-                    <Text preset="text24" color="gray400">+</Text>
-                  </TouchableOpacityBox>
+                  {/* Carimbo ligado: a foto só sai da câmera (a da galeria não teria carimbo). */}
+                  {!carimbo.enabled && (
+                    <TouchableOpacityBox
+                      width={measure.x70}
+                      height={measure.y70}
+                      borderWidth={measure.m1}
+                      borderColor="gray300"
+                      borderRadius="s8"
+                      justifyContent="center"
+                      alignItems="center"
+                      onPress={handlePickImage}
+                    >
+                      <Text preset="text24" color="gray400">+</Text>
+                    </TouchableOpacityBox>
+                  )}
                   <TouchableOpacityBox
                     width={measure.x70}
                     height={measure.y70}
@@ -426,8 +454,10 @@ function FalhaScreenContent() {
                     justifyContent="center"
                     alignItems="center"
                     onPress={handleTakePhoto}
+                    disabled={carimbando}
+                    testID="insucesso-camera"
                   >
-                    <Text preset="text20" color="primary100">📷</Text>
+                    {carimbando ? <ActivityIndicator /> : <Text preset="text20" color="primary100">📷</Text>}
                   </TouchableOpacityBox>
                 </Box>
               </Box>
@@ -440,12 +470,14 @@ function FalhaScreenContent() {
               <Button
                 title={isRegisteringOccurrence || isSubmitting ? 'Registrando...' : 'Registrar insucesso'}
                 onPress={handleSubmit}
-                disabled={isRegisteringOccurrence || isSubmitting || !selectedReason || !options.some((o) => o.id === selectedReason)}
+                disabled={carimbando || isRegisteringOccurrence || isSubmitting || !selectedReason || !options.some((o) => o.id === selectedReason)}
                 width={measure.x330}
               />
             </Box>
           </Box>
         </ScrollView>
+
+        {carimbo.canvas}
       </Box>
     </ScreenBase>
 

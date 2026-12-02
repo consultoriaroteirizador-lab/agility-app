@@ -19,6 +19,7 @@ import { measure } from '@/theme';
 
 import { useRota } from '../_context/RotaContext';
 import { resolveTransferComprovanteCompletion } from '../_utils/transferComprovanteCompletion';
+import { useStampedCapture } from '../parada/[pid]/_hooks/useStampedCapture';
 import { resolveCompanyRules } from '../parada/[pid]/_utils/companyRules';
 
 import type { TransferOrderOutcome } from './TransferOrderCard';
@@ -55,6 +56,14 @@ export function TransferComprovanteStep({ routingId, onBack, onDone }: { routing
         () => resolveCompanyRules(me?.companyFeatures).completionRequirements,
         [me?.companyFeatures],
     );
+
+    // Carimbo da foto: mesmo bucket 'entrega' das exigências acima (ver
+    // `resolveTransferComprovanteCompletion`). As NFs são as do lote inteiro; o
+    // log de falha leva o pedido representante da primeira parada.
+    const pedidosDoLote = useMemo(() => paradas.flatMap((p) => p.pedidos), [paradas]);
+    const carimbo = useStampedCapture('entrega', pedidosDoLote, paradas[0]?.serviceId ?? null);
+    // Foto sendo carimbada: registrar ou voltar agora deixaria a foto para trás.
+    const [fotoOcupada, setFotoOcupada] = useState(false);
 
     const { reasons, isLoading: isLoadingReasons, isError: isReasonsError } = useFindOccurrenceReasons('TRANSFER');
     const [mirror, setMirror] = useState<OrderOccurrenceReasonResponse[]>([]);
@@ -137,7 +146,7 @@ export function TransferComprovanteStep({ routingId, onBack, onDone }: { routing
     const canSubmit = completion.canProceed;
 
     async function onConfirm() {
-        if (!canSubmit || submitting) return;
+        if (!canSubmit || submitting || fotoOcupada) return;
 
         // Guarda de submit: `outcomes` acumula durante uma conferência longa no
         // CD; se o motivo foi escolhido a partir do espelho offline e o
@@ -235,6 +244,9 @@ export function TransferComprovanteStep({ routingId, onBack, onDone }: { routing
                     label="Foto da carga"
                     maxPhotos={5}
                     allowCamera
+                    allowGallery={!carimbo.enabled}
+                    processCapture={carimbo.processCapture}
+                    onBusyChange={setFotoOcupada}
                     photoSize={88}
                 />
             )}
@@ -253,13 +265,13 @@ export function TransferComprovanteStep({ routingId, onBack, onDone }: { routing
             )}
 
             <Box gap="y12" pb="y24">
-                <Button title="Registrar entrega da carga" onPress={onConfirm} disabled={!canSubmit || submitting} isLoading={submitting} />
+                <Button title="Registrar entrega da carga" onPress={onConfirm} disabled={!canSubmit || submitting || fotoOcupada} isLoading={submitting} />
                 {!canSubmit ? (
                     <Text preset="text12" color="gray500" textAlign="center">
                         * Obrigatório: {completion.missing.join(', ')}
                     </Text>
                 ) : null}
-                <Button title="Voltar" onPress={onBack} preset="outline" />
+                <Button title="Voltar" onPress={onBack} preset="outline" disabled={fotoOcupada} />
             </Box>
 
             <Modal title="Assinatura" isVisible={showSignature} onClose={() => setShowSignature(false)}>
@@ -330,6 +342,8 @@ export function TransferComprovanteStep({ routingId, onBack, onDone }: { routing
                     </Box>
                 </Box>
             </Modal>
+
+            {carimbo.canvas}
         </Box>
     );
 }

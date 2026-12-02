@@ -5,7 +5,7 @@
  * quando `photos.length >= maxPhotos` — um `min` acima de 5 seria inalcancavel
  * pela interface.
  */
-import { resolveCompletionRequirements } from '../completionRequirements'
+import { DEFAULT_FLOW_REQUIREMENTS, resolveCompletionRequirements } from '../completionRequirements'
 
 function minFor(rawMin: unknown): number {
     return resolveCompletionRequirements({
@@ -46,5 +46,27 @@ describe('resolveCompletionRequirements — photos.min', () => {
 
     it('bem acima do teto tambem coage para 5', () => {
         expect(minFor(99)).toBe(5)
+    })
+})
+
+describe('resolveCompletionRequirements — photos.stamp', () => {
+    it('true so quando o back manda booleano true', () => {
+        const r = resolveCompletionRequirements({
+            delivery: { photos: { stamp: true } },
+            pickup: { photos: { stamp: true } },
+            service: { photos: { stamp: true } },
+        })
+        expect(r.delivery.photos.stamp).toBe(true)
+        expect(r.pickup.photos.stamp).toBe(true)
+        expect(r.service.photos.stamp).toBe(true)
+    })
+
+    it.each([undefined, null, 'true', 1, 0, {}, [], false])('ausente ou nao booleano (%p) vira false', (stamp) => {
+        expect(resolveCompletionRequirements({ delivery: { photos: { stamp } } }).delivery.photos.stamp).toBe(false)
+    })
+
+    it('sem photos, o default e false', () => {
+        expect(resolveCompletionRequirements(undefined).delivery.photos.stamp).toBe(false)
+        expect(DEFAULT_FLOW_REQUIREMENTS.photos.stamp).toBe(false)
     })
 })

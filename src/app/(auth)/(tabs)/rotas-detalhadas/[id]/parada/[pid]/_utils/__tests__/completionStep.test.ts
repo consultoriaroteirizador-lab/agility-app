@@ -15,7 +15,7 @@ const tudoOculto: FlowCompletionRequirements = {
     recipientType: 'HIDDEN',
     recipientIdentity: 'HIDDEN',
     signature: 'HIDDEN',
-    photos: { mode: 'HIDDEN', min: 1 },
+    photos: { mode: 'HIDDEN', min: 1, stamp: false },
 }
 
 describe('resolveCompletionStep — comportamento de hoje (tudo obrigatorio)', () => {

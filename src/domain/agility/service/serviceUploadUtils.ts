@@ -3,7 +3,7 @@
  * Adapted for React Native environment
  */
 
-import { Platform } from 'react-native'
+import { Image, Platform } from 'react-native'
 
 import * as ExpoFileSystem from 'expo-file-system/legacy'
 import * as ImageManipulator from 'expo-image-manipulator'
@@ -14,11 +14,23 @@ import {
   buildChatUploadPart,
   type AttachmentMimeSource,
 } from '@/domain/agility/chat/utils/chatAttachmentMime'
+import { longSideResize } from '@/domain/agility/service/proofStamp'
 
 export interface UploadProgress {
   loaded: number
   total: number
   percentage: number
+}
+
+/** Dimensões da imagem; `null` se o RN não conseguir lê-las (o chamador cai para redução só pela largura). */
+function getImageSize(uri: string): Promise<{ width: number; height: number } | null> {
+  return new Promise((resolve) => {
+    Image.getSize(
+      uri,
+      (width, height) => resolve({ width, height }),
+      () => resolve(null)
+    )
+  })
 }
 
 /**
@@ -43,9 +55,13 @@ export async function compressImage(
       quality,
     })
 
+    // Passar largura E altura esticava toda foto para a caixa: reduz só o lado maior.
+    const size = await getImageSize(uri)
+    const resize = size ? longSideResize(size.width, size.height, Math.max(maxWidth, maxHeight)) : { width: maxWidth }
+
     const result = await ImageManipulator.manipulateAsync(
       uri,
-      [{ resize: { width: maxWidth, height: maxHeight } }],
+      resize ? [{ resize }] : [],
       { compress: quality, format: ImageManipulator.SaveFormat.JPEG }
     )
 

@@ -94,7 +94,7 @@ const HIDDEN_FLOW: FlowCompletionRequirements = {
     recipientType: 'HIDDEN',
     recipientIdentity: 'HIDDEN',
     signature: 'HIDDEN',
-    photos: { mode: 'HIDDEN', min: 1 },
+    photos: { mode: 'HIDDEN', min: 1, stamp: false },
 };
 
 const ALL_REQUIRED: CompletionRequirements = {
@@ -274,7 +274,7 @@ describe('useServiceCompletion — regra unica de conclusao', () => {
     it('photos REQUIRED min 2 com 1 foto: bloqueado citando 2 fotos', () => {
         const requirements: CompletionRequirements = {
             ...ALL_REQUIRED,
-            delivery: { ...REQUIRED_FLOW, photos: { mode: 'REQUIRED', min: 2 } },
+            delivery: { ...REQUIRED_FLOW, photos: { mode: 'REQUIRED', min: 2, stamp: false } },
         };
         mockedUseParada.mockReturnValue(
             makeParadaContext({
@@ -298,7 +298,7 @@ describe('useServiceCompletion — regra unica de conclusao', () => {
         const requirements: CompletionRequirements = {
             delivery: REQUIRED_FLOW,
             pickup: HIDDEN_FLOW,
-            service: { ...REQUIRED_FLOW, photos: { mode: 'REQUIRED', min: 3 } },
+            service: { ...REQUIRED_FLOW, photos: { mode: 'REQUIRED', min: 3, stamp: false } },
         };
 
         it("'entrega' le 'delivery' (tudo exigido, estado vazio bloqueia)", () => {
