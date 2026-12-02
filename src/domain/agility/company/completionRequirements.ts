@@ -12,6 +12,8 @@ export interface PhotosRequirement {
     mode: RequirementMode
     /** So vale quando mode === 'REQUIRED'. */
     min: number
+    /** Carimba data, hora, local, motorista e NF na foto. Falha fechada: so `true` liga. */
+    stamp: boolean
 }
 
 export interface FlowCompletionRequirements {
@@ -36,7 +38,7 @@ export const DEFAULT_FLOW_REQUIREMENTS: FlowCompletionRequirements = {
     recipientType: 'REQUIRED',
     recipientIdentity: 'REQUIRED',
     signature: 'REQUIRED',
-    photos: { mode: 'REQUIRED', min: 1 },
+    photos: { mode: 'REQUIRED', min: 1, stamp: false },
 }
 
 const MODES: RequirementMode[] = ['REQUIRED', 'OPTIONAL', 'HIDDEN']
@@ -56,7 +58,7 @@ function resolvePhotos(value: unknown): PhotosRequirement {
     const min = Number.isInteger(raw.min) && (raw.min as number) > 0
         ? Math.min(raw.min as number, MAX_PHOTOS)
         : 1
-    return { mode: resolveMode(raw.mode), min }
+    return { mode: resolveMode(raw.mode), min, stamp: raw.stamp === true }
 }
 
 function resolveFlow(flow: unknown): FlowCompletionRequirements {

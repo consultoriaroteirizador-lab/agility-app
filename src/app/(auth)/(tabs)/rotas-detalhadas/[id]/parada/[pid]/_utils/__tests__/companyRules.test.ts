@@ -35,7 +35,7 @@ const TUDO_OBRIGATORIO = {
     recipientType: 'REQUIRED',
     recipientIdentity: 'REQUIRED',
     signature: 'REQUIRED',
-    photos: { mode: 'REQUIRED', min: 1 },
+    photos: { mode: 'REQUIRED', min: 1, stamp: false },
 }
 
 describe('resolveCompanyRules — completionRequirements', () => {

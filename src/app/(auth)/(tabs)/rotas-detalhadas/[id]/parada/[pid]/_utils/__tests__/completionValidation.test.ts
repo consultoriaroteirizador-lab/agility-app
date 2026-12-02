@@ -15,7 +15,7 @@ const todosOcultos: FlowCompletionRequirements = {
     recipientType: 'HIDDEN',
     recipientIdentity: 'HIDDEN',
     signature: 'HIDDEN',
-    photos: { mode: 'HIDDEN', min: 1 },
+    photos: { mode: 'HIDDEN', min: 1, stamp: false },
 }
 
 describe('validateCompletion', () => {
@@ -78,7 +78,7 @@ describe('validateCompletion', () => {
         const req: FlowCompletionRequirements = {
             ...DEFAULT_FLOW_REQUIREMENTS,
             signature: 'OPTIONAL',
-            photos: { mode: 'OPTIONAL', min: 1 },
+            photos: { mode: 'OPTIONAL', min: 1, stamp: false },
         }
 
         const r = validateCompletion(req, { ...VAZIO, recipientTipo: 'cliente', nome: 'Maria', documento: '123' })
@@ -86,7 +86,7 @@ describe('validateCompletion', () => {
     })
 
     it('respeita a quantidade minima de fotos', () => {
-        const req: FlowCompletionRequirements = { ...DEFAULT_FLOW_REQUIREMENTS, photos: { mode: 'REQUIRED', min: 3 } }
+        const req: FlowCompletionRequirements = { ...DEFAULT_FLOW_REQUIREMENTS, photos: { mode: 'REQUIRED', min: 3, stamp: false } }
 
         const duas = validateCompletion(req, { ...CHEIO, photoCount: 2 })
         expect(duas.canProceed).toBe(false)
@@ -100,7 +100,7 @@ describe('validateCompletion', () => {
             recipientType: 'HIDDEN',
             recipientIdentity: 'HIDDEN',
             signature: 'HIDDEN',
-            photos: { mode: 'REQUIRED', min: 2 },
+            photos: { mode: 'REQUIRED', min: 2, stamp: false },
         }
 
         expect(validateCompletion(req, { ...VAZIO, photoCount: 1 }).missing).toEqual(['2 fotos'])
