@@ -58,7 +58,11 @@ function FalhaScreenContent() {
   const carimbo = useStampedCapture(
     stampFlowFor(service?.serviceType, serviceDraft?.transferLeg),
     pedidosDaParada,
+    serviceId,
   );
+  // Carimbo em curso (GPS de até 5 s + desenho): câmera e "Registrar insucesso"
+  // travados, senão a ocorrência seria registrada antes de a foto entrar.
+  const [carimbando, setCarimbando] = useState(false);
 
   const {
     selectedReason,
@@ -203,6 +207,7 @@ function FalhaScreenContent() {
 
   // Função para tirar foto com a câmera
   const handleTakePhoto = async () => {
+    if (carimbando) return;
     try {
       const { status } = await ImagePicker.requestCameraPermissionsAsync();
       if (status !== 'granted') {
@@ -217,8 +222,16 @@ function FalhaScreenContent() {
       });
 
       if (!result.canceled && result.assets[0]) {
-        const foto = carimbo.processCapture ? await carimbo.processCapture(result.assets[0]) : result.assets[0];
-        addPhotos([foto]);
+        if (!carimbo.processCapture) {
+          addPhotos([result.assets[0]]);
+          return;
+        }
+        setCarimbando(true);
+        try {
+          addPhotos([await carimbo.processCapture(result.assets[0])]);
+        } finally {
+          setCarimbando(false);
+        }
       }
     } catch (error) {
       console.error('Erro ao tirar foto:', error);
@@ -227,6 +240,7 @@ function FalhaScreenContent() {
   };
 
   const handleSubmit = async () => {
+    if (carimbando) return;
     // Só submete um motivo confirmado no catálogo CARREGADO. Cobre o caso
     // offline-nunca-cacheado + draft antigo (enum legado ou motivo desativado):
     // sem catálogo carregado, `options` é vazio e o guard de reset (efeito acima)
@@ -440,8 +454,10 @@ function FalhaScreenContent() {
                     justifyContent="center"
                     alignItems="center"
                     onPress={handleTakePhoto}
+                    disabled={carimbando}
+                    testID="insucesso-camera"
                   >
-                    <Text preset="text20" color="primary100">📷</Text>
+                    {carimbando ? <ActivityIndicator /> : <Text preset="text20" color="primary100">📷</Text>}
                   </TouchableOpacityBox>
                 </Box>
               </Box>
@@ -454,7 +470,7 @@ function FalhaScreenContent() {
               <Button
                 title={isRegisteringOccurrence || isSubmitting ? 'Registrando...' : 'Registrar insucesso'}
                 onPress={handleSubmit}
-                disabled={isRegisteringOccurrence || isSubmitting || !selectedReason || !options.some((o) => o.id === selectedReason)}
+                disabled={carimbando || isRegisteringOccurrence || isSubmitting || !selectedReason || !options.some((o) => o.id === selectedReason)}
                 width={measure.x330}
               />
             </Box>

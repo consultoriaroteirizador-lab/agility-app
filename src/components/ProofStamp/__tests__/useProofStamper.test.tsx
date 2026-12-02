@@ -1,5 +1,5 @@
 import React from 'react';
-import { Image, View } from 'react-native';
+import { Image, Text, View } from 'react-native';
 
 import * as ImageManipulator from 'expo-image-manipulator';
 import type { ImagePickerAsset } from 'expo-image-picker';
@@ -26,6 +26,9 @@ const ORIGINAL = {
     fileName: 'camera.jpg',
 } as ImagePickerAsset;
 
+/** Contexto do log de falha: identifica o pedido. */
+const CTX = { serviceId: 'pedido-42' };
+
 let api!: ReturnType<typeof useProofStamper>;
 
 function Host() {
@@ -40,11 +43,18 @@ async function flush() {
     });
 }
 
+/**
+ * Todo Host montado é desmontado no afterEach: um Host de outro teste que
+ * re-renderiza reatribuiria `api` e misturaria os testes.
+ */
+const montados: TestRenderer.ReactTestRenderer[] = [];
+
 function montar() {
     let renderer!: TestRenderer.ReactTestRenderer;
     act(() => {
         renderer = TestRenderer.create(<Host />);
     });
+    montados.push(renderer);
     return renderer;
 }
 
@@ -71,7 +81,30 @@ describe('useProofStamper', () => {
         errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
     });
 
+    // Aquecimento: com o cache do Jest frio, o primeiro render do canvas (Image e
+    // Text do RN são carregados e transformados sob demanda) passa dos 5 s do
+    // teste e o desenho atrasado contamina os seguintes.
+    beforeAll(() => {
+        act(() => {
+            TestRenderer.create(
+                <View>
+                    <Image source={{ uri: 'file://aquecimento.jpg' }} />
+                    <Text>aquecimento</Text>
+                </View>,
+            ).unmount();
+        });
+    }, 60000);
+
     afterEach(() => {
+        act(() => {
+            montados.splice(0).forEach((r) => {
+                try {
+                    r.unmount();
+                } catch {
+                    // já desmontado pelo próprio teste
+                }
+            });
+        });
         errorSpy.mockRestore();
     });
 
@@ -81,7 +114,7 @@ describe('useProofStamper', () => {
 
         let resultado: ImagePickerAsset | undefined;
         act(() => {
-            void api.stampAsset(ORIGINAL, ['AGILITY · linha 1', 'GPS indisponível']).then((r) => {
+            void api.stampAsset(ORIGINAL, ['AGILITY · linha 1', 'GPS indisponível'], CTX).then((r) => {
                 resultado = r;
             });
         });
@@ -116,7 +149,7 @@ describe('useProofStamper', () => {
 
         let resultado: ImagePickerAsset | undefined;
         act(() => {
-            void api.stampAsset(ORIGINAL, ['x']).then((r) => {
+            void api.stampAsset(ORIGINAL, ['x'], CTX).then((r) => {
                 resultado = r;
             });
         });
@@ -124,7 +157,7 @@ describe('useProofStamper', () => {
         await carregarImagem(renderer);
 
         expect(resultado).toBe(ORIGINAL);
-        expect(errorSpy).toHaveBeenCalledWith('[carimbo] falha ao desenhar', erro);
+        expect(errorSpy).toHaveBeenCalledWith('[carimbo] falha ao desenhar', CTX, erro);
     });
 
     it('manipulateAsync lança → devolve o ORIGINAL', async () => {
@@ -133,14 +166,14 @@ describe('useProofStamper', () => {
 
         let resultado: ImagePickerAsset | undefined;
         act(() => {
-            void api.stampAsset(ORIGINAL, ['x']).then((r) => {
+            void api.stampAsset(ORIGINAL, ['x'], CTX).then((r) => {
                 resultado = r;
             });
         });
         await flush();
 
         expect(resultado).toBe(ORIGINAL);
-        expect(errorSpy).toHaveBeenCalledWith('[carimbo] falha ao desenhar', expect.any(Error));
+        expect(errorSpy).toHaveBeenCalledWith('[carimbo] falha ao desenhar', CTX, expect.any(Error));
     });
 
     it('desmontar com desenho pendente → a promessa resolve com o original', async () => {
@@ -148,7 +181,7 @@ describe('useProofStamper', () => {
 
         let resultado: ImagePickerAsset | undefined;
         act(() => {
-            void api.stampAsset(ORIGINAL, ['x']).then((r) => {
+            void api.stampAsset(ORIGINAL, ['x'], CTX).then((r) => {
                 resultado = r;
             });
         });
@@ -160,6 +193,7 @@ describe('useProofStamper', () => {
 
         expect(resultado).toBe(ORIGINAL);
         expect(mockCapture).not.toHaveBeenCalled();
+        expect(errorSpy).toHaveBeenCalledWith('[carimbo] falha ao desenhar', CTX, expect.any(Error));
     });
 
     it('enfileira: a segunda foto espera a primeira e nenhuma se perde', async () => {
@@ -171,8 +205,8 @@ describe('useProofStamper', () => {
 
         const resultados: string[] = [];
         act(() => {
-            void api.stampAsset(ORIGINAL, ['a']).then((r) => resultados.push(r.uri));
-            void api.stampAsset({ ...ORIGINAL, uri: 'file://camera2.jpg' }, ['b']).then((r) => resultados.push(r.uri));
+            void api.stampAsset(ORIGINAL, ['a'], CTX).then((r) => resultados.push(r.uri));
+            void api.stampAsset({ ...ORIGINAL, uri: 'file://camera2.jpg' }, ['b'], CTX).then((r) => resultados.push(r.uri));
         });
         await flush();
         // Só um desenho por vez.
@@ -195,7 +229,7 @@ describe('useProofStamper', () => {
             montar();
             let resultado: ImagePickerAsset | undefined;
             await act(async () => {
-                void api.stampAsset(ORIGINAL, ['x']).then((r) => {
+                void api.stampAsset(ORIGINAL, ['x'], CTX).then((r) => {
                     resultado = r;
                 });
             });
@@ -205,7 +239,7 @@ describe('useProofStamper', () => {
             });
 
             expect(resultado).toBe(ORIGINAL);
-            expect(errorSpy).toHaveBeenCalledWith('[carimbo] falha ao desenhar', expect.any(Error));
+            expect(errorSpy).toHaveBeenCalledWith('[carimbo] falha ao desenhar', CTX, expect.any(Error));
         } finally {
             jest.useRealTimers();
         }

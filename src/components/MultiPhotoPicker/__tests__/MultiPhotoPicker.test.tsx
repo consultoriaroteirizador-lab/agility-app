@@ -71,6 +71,7 @@ it('processCapture: a foto da câmera que chega em onPhotosChange é a devolvida
 
     expect(processCapture).toHaveBeenCalledWith(original);
     expect(onPhotosChange).toHaveBeenCalledWith([carimbada]);
+    act(() => tree.unmount());
 });
 
 it('processCapture demorado: não abre a câmera de novo e anexa sobre a lista ATUAL (nenhuma foto se perde ou ressuscita)', async () => {
@@ -120,4 +121,6 @@ it('processCapture demorado: não abre a câmera de novo e anexa sobre a lista A
     });
 
     expect(onPhotosChange).toHaveBeenLastCalledWith([outra, carimbada]);
+    // A FlatList arma um timer interno: desmontar evita log depois do fim do teste.
+    act(() => tree.unmount());
 });

@@ -19,6 +19,7 @@ import { measure } from '@/theme';
 
 import { useRota } from '../_context/RotaContext';
 import { resolveTransferComprovanteCompletion } from '../_utils/transferComprovanteCompletion';
+import { useStampedCapture } from '../parada/[pid]/_hooks/useStampedCapture';
 import { resolveCompanyRules } from '../parada/[pid]/_utils/companyRules';
 
 import type { TransferOrderOutcome } from './TransferOrderCard';
@@ -55,6 +56,12 @@ export function TransferComprovanteStep({ routingId, onBack, onDone }: { routing
         () => resolveCompanyRules(me?.companyFeatures).completionRequirements,
         [me?.companyFeatures],
     );
+
+    // Carimbo da foto: mesmo bucket 'entrega' das exigências acima (ver
+    // `resolveTransferComprovanteCompletion`). As NFs são as do lote inteiro; o
+    // log de falha leva o pedido representante da primeira parada.
+    const pedidosDoLote = useMemo(() => paradas.flatMap((p) => p.pedidos), [paradas]);
+    const carimbo = useStampedCapture('entrega', pedidosDoLote, paradas[0]?.serviceId ?? null);
 
     const { reasons, isLoading: isLoadingReasons, isError: isReasonsError } = useFindOccurrenceReasons('TRANSFER');
     const [mirror, setMirror] = useState<OrderOccurrenceReasonResponse[]>([]);
@@ -235,6 +242,8 @@ export function TransferComprovanteStep({ routingId, onBack, onDone }: { routing
                     label="Foto da carga"
                     maxPhotos={5}
                     allowCamera
+                    allowGallery={!carimbo.enabled}
+                    processCapture={carimbo.processCapture}
                     photoSize={88}
                 />
             )}
@@ -330,6 +339,8 @@ export function TransferComprovanteStep({ routingId, onBack, onDone }: { routing
                     </Box>
                 </Box>
             </Modal>
+
+            {carimbo.canvas}
         </Box>
     );
 }

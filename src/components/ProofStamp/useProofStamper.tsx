@@ -13,6 +13,11 @@ const TIMEOUT_MS = 10000;
 const FONTE_POR_LARGURA = 0.028;
 const FUNDO_FAIXA = 'rgba(0, 0, 0, 0.6)';
 
+/** Vai junto no log de falha: sem ele não dá para saber de qual pedido era a foto. */
+export interface StampContext {
+  serviceId: string | null;
+}
+
 interface Desenho {
   uri: string;
   /** Pixels da imagem reduzida (já orientada pelo EXIF: é o que o manipulateAsync devolve). */
@@ -24,6 +29,7 @@ interface Desenho {
 interface Pedido {
   asset: ImagePickerAsset;
   lines: string[];
+  contexto: StampContext;
   resolve: (asset: ImagePickerAsset) => void;
   settled: boolean;
   /** `onLoad` repetido não dispara uma segunda captura. */
@@ -64,7 +70,7 @@ function criarFila(
 
   const falhar = (pedido: Pedido, err: unknown) => {
     if (pedido.settled) return;
-    console.error('[carimbo] falha ao desenhar', err);
+    console.error('[carimbo] falha ao desenhar', pedido.contexto, err);
     finalizar(pedido, pedido.asset);
   };
 
@@ -94,10 +100,10 @@ function criarFila(
   };
 
   return {
-    stampAsset(asset: ImagePickerAsset, lines: string[]): Promise<ImagePickerAsset> {
+    stampAsset(asset: ImagePickerAsset, lines: string[], contexto: StampContext): Promise<ImagePickerAsset> {
       if (!montado) return Promise.resolve(asset);
       return new Promise<ImagePickerAsset>((resolve) => {
-        fila.push({ asset, lines, resolve, settled: false });
+        fila.push({ asset, lines, contexto, resolve, settled: false });
         iniciarProximo();
       });
     },
@@ -170,7 +176,7 @@ function criarFila(
  * qualquer falha (ou 10 s sem terminar) devolve o asset original.
  */
 export function useProofStamper(): {
-  stampAsset: (asset: ImagePickerAsset, lines: string[]) => Promise<ImagePickerAsset>;
+  stampAsset: (asset: ImagePickerAsset, lines: string[], contexto: StampContext) => Promise<ImagePickerAsset>;
   canvas: React.ReactElement | null;
 } {
   const [desenho, setDesenho] = useState<Desenho | null>(null);

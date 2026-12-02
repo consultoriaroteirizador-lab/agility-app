@@ -62,10 +62,11 @@ export function SharedEtapaDados({ serviceType }: SharedEtapaDadosProps) {
     completionRequirements,
     hasFormGroups,
     pedidosDaParada,
+    serviceId,
   } = useParada();
 
   // Carimbo ligado no fluxo: a foto só sai da câmera, já carimbada.
-  const carimbo = useStampedCapture(serviceType, pedidosDaParada);
+  const carimbo = useStampedCapture(serviceType, pedidosDaParada, serviceId);
 
   const documentData: DocumentData = {
     recipientName: recipient?.nome || '',

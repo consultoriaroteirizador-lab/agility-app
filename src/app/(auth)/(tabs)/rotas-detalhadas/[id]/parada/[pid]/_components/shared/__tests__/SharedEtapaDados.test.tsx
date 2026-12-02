@@ -65,6 +65,7 @@ jest.mock('../../../_context/ParadaContext', () => ({
         },
         hasFormGroups: false,
         pedidosDaParada: mockPedidos,
+        serviceId: 'svc-1',
     }),
 }));
 
@@ -87,7 +88,7 @@ describe('SharedEtapaDados — carimbo', () => {
         expect(props).not.toBeNull();
         expect(props!.allowGallery).toBe(false);
         expect(props!.processCapture).toBe(mockProcessCapture);
-        expect(mockUseStampedCapture).toHaveBeenCalledWith('entrega', mockPedidos);
+        expect(mockUseStampedCapture).toHaveBeenCalledWith('entrega', mockPedidos, 'svc-1');
     });
 
     it('stamp desligado: galeria no padrão e sem processCapture', () => {

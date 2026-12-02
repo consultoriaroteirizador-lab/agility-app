@@ -41,7 +41,7 @@ const PEDIDOS = [
 function montar(flow: 'entrega' | 'coleta' | 'servico') {
     let api!: ReturnType<typeof useStampedCapture>;
     function Probe() {
-        api = useStampedCapture(flow, PEDIDOS);
+        api = useStampedCapture(flow, PEDIDOS, 'pedido-a');
         return null;
     }
     act(() => {
@@ -91,8 +91,26 @@ describe('useStampedCapture', () => {
         const { capturedAt } = mockLines.mock.calls[0][0] as { capturedAt: Date };
         expect(capturedAt.getTime()).toBeGreaterThanOrEqual(antes);
         expect(capturedAt.getTime()).toBeLessThanOrEqual(depois);
-        expect(mockStampAsset).toHaveBeenCalledWith(ASSET, ['l1', 'l2']);
+        expect(mockStampAsset).toHaveBeenCalledWith(ASSET, ['l1', 'l2'], { serviceId: 'pedido-a' });
         expect(resultado).toBe(carimbada);
+    });
+
+    it('montagem do texto lança → devolve a foto original e o log identifica o pedido', async () => {
+        mockMe = meCom(true);
+        mockCoords.mockResolvedValue(null);
+        const erro = new Error('texto');
+        mockLines.mockImplementation(() => {
+            throw erro;
+        });
+        const spy = jest.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            const resultado = await montar('entrega').processCapture!(ASSET);
+            expect(resultado).toBe(ASSET);
+            expect(spy).toHaveBeenCalledWith('[carimbo] falha ao desenhar', { serviceId: 'pedido-a' }, erro);
+        } finally {
+            spy.mockRestore();
+            mockLines.mockReset();
+        }
     });
 
     it('perfil sem nome → driverName null (a faixa diz "não identificado")', async () => {

@@ -46,7 +46,9 @@ export function stampFlowFor(
  */
 export function useStampedCapture(
   flow: ServiceFlowType,
-  pedidosDaParada: ServiceResponse[],
+  pedidosDaParada: Pick<ServiceResponse, 'invoicing'>[],
+  /** Pedido (o atual; numa parada agrupada, o que a tela já usa) — identifica a foto no log de falha. */
+  serviceId: string | null,
 ): {
   enabled: boolean;
   processCapture?: (asset: ImagePickerAsset) => Promise<ImagePickerAsset>;
@@ -73,14 +75,14 @@ export function useStampedCapture(
           driverName,
           notasFiscais: pedidosDaParada.map((p) => p.invoicing),
         });
-        return await stampAsset(asset, lines);
+        return await stampAsset(asset, lines, { serviceId });
       } catch (err) {
         // Nunca trava a entrega: sem carimbo, a foto segue.
-        console.error('[carimbo] falha ao desenhar', err);
+        console.error('[carimbo] falha ao desenhar', { serviceId }, err);
         return asset;
       }
     },
-    [driverName, pedidosDaParada, stampAsset],
+    [driverName, pedidosDaParada, serviceId, stampAsset],
   );
 
   return { enabled, processCapture: enabled ? processCapture : undefined, canvas };
