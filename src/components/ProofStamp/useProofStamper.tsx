@@ -132,11 +132,18 @@ function criarFila(
         // pela escala da tela (sairia ~3x maior). O canvas já está em dp = px /
         // PixelRatio, então a captura sai com `desenho.width × desenho.height` px
         // nas duas plataformas. Só o aparelho confirma.
-        captureRef(view, {
-          format: 'jpg',
-          quality: QUALIDADE_INTERMEDIARIA,
-          result: 'tmpfile',
-        })
+        //
+        // Dentro do `then`: um erro lançado na hora pelo captureRef (o view-shot chama
+        // `findNodeHandle` antes de criar a promessa) também cai no `catch`, em vez de
+        // escapar e deixar a foto esperando os 10 s do timeout.
+        Promise.resolve()
+          .then(() =>
+            captureRef(view, {
+              format: 'jpg',
+              quality: QUALIDADE_INTERMEDIARIA,
+              result: 'tmpfile',
+            }),
+          )
           .then((uri) =>
             finalizar(pedido, {
               ...pedido.asset,
