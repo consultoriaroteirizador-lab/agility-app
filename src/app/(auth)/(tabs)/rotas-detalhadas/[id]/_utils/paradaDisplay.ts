@@ -217,8 +217,8 @@ export function temOutraNotaPorTrabalhar(pedidos: ServiceResponse[], notaAtualId
 
 /** Campos do pedido que identificam a nota para quem está no balcão. */
 export interface NotaFiscalInput {
-    /** Número da NOTA FISCAL do pedido. */
-    invoicing?: string | null
+    /** Número da NOTA FISCAL do pedido (campo "Nota fiscal" do painel; `invoicing` é o Faturamento). */
+    notaFiscal?: string | null
     /** Código interno do sistema (ex.: ARA-260513-1542-WMFR). Último recurso. */
     identificationCode?: string | null
 }
@@ -227,7 +227,7 @@ export interface NotaFiscalInput {
  * Identificação da nota no card do índice da parada.
  *
  * O motorista está no balcão com as notas de papel na mão e precisa casar papel
- * com tela. O que casa é o número da NOTA FISCAL (`invoicing`), não o
+ * com tela. O que casa é o número da NOTA FISCAL (`notaFiscal`), não o
  * `identificationCode`, que é código interno do sistema e não aparece em lugar
  * nenhum do papel.
  *
@@ -237,7 +237,7 @@ export interface NotaFiscalInput {
  * card cai no ordinal ("Nota 2 de 5").
  */
 export function resolveNotaFiscalLabel(pedido?: NotaFiscalInput | null): string | null {
-    const nf = pedido?.invoicing?.trim()
+    const nf = pedido?.notaFiscal?.trim()
     if (nf) {
         return /^nf/i.test(nf) ? nf : `NF ${nf}`
     }

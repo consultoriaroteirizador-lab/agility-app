@@ -111,18 +111,26 @@ describe('resolveProgressoTexto — linha de progresso da rota', () => {
 })
 
 describe('resolveNotaFiscalLabel — o número que o motorista tem no papel', () => {
-    it('usa invoicing (a nota fiscal), não o código interno do sistema', () => {
+    it('usa notaFiscal (a nota fiscal), não o código interno do sistema', () => {
         expect(
-            resolveNotaFiscalLabel({ invoicing: 'NF-12354', identificationCode: 'ARA-260513-1542-WMFR' }),
+            resolveNotaFiscalLabel({ notaFiscal: 'NF-12354', identificationCode: 'ARA-260513-1542-WMFR' }),
         ).toBe('NF-12354')
     })
 
+    // O painel tem "Faturamento" (`invoicing`) e "Nota fiscal" (`notaFiscal`) como campos
+    // distintos; a importação enche `invoicing` com a coluna FATURAMENTO.
+    it('ignora o Faturamento (invoicing): não é o número da nota', () => {
+        expect(
+            resolveNotaFiscalLabel({ invoicing: 'FAT-77', identificationCode: 'ARA-1' } as never),
+        ).toBe('ARA-1')
+    })
+
     it('prefixa NF quando o valor vem só como número', () => {
-        expect(resolveNotaFiscalLabel({ invoicing: '12354' })).toBe('NF 12354')
+        expect(resolveNotaFiscalLabel({ notaFiscal: '12354' })).toBe('NF 12354')
     })
 
     it('não duplica o prefixo quando o valor já o traz', () => {
-        expect(resolveNotaFiscalLabel({ invoicing: 'nf 998' })).toBe('nf 998')
+        expect(resolveNotaFiscalLabel({ notaFiscal: 'nf 998' })).toBe('nf 998')
     })
 
     it('sem nota fiscal, cai para o código interno em vez de deixar o card sem identidade', () => {
@@ -131,13 +139,13 @@ describe('resolveNotaFiscalLabel — o número que o motorista tem no papel', ()
     })
 
     it('não chama de NF o que não é: o código interno entra cru, sem prefixo', () => {
-        expect(resolveNotaFiscalLabel({ invoicing: null, identificationCode: '998' })).toBe('998')
+        expect(resolveNotaFiscalLabel({ notaFiscal: null, identificationCode: '998' })).toBe('998')
     })
 
     it('sem nenhum dos dois → null (o card usa o ordinal da nota)', () => {
         expect(resolveNotaFiscalLabel({})).toBeNull()
         expect(resolveNotaFiscalLabel(null)).toBeNull()
-        expect(resolveNotaFiscalLabel({ invoicing: '   ' })).toBeNull()
+        expect(resolveNotaFiscalLabel({ notaFiscal: '   ' })).toBeNull()
     })
 })
 

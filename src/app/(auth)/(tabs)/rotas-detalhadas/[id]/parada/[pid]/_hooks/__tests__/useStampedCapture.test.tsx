@@ -33,9 +33,9 @@ function meCom(stamp: boolean) {
 }
 
 const PEDIDOS = [
-    { id: 'a', invoicing: '123' },
-    { id: 'b', invoicing: null },
-    { id: 'c', invoicing: '456' },
+    { id: 'a', notaFiscal: '123' },
+    { id: 'b', notaFiscal: null },
+    { id: 'c', notaFiscal: '456' },
 ] as unknown as ServiceResponse[];
 
 function montar(flow: 'entrega' | 'coleta' | 'servico') {
@@ -93,6 +93,28 @@ describe('useStampedCapture', () => {
         expect(capturedAt.getTime()).toBeLessThanOrEqual(depois);
         expect(mockStampAsset).toHaveBeenCalledWith(ASSET, ['l1', 'l2'], { serviceId: 'pedido-a' });
         expect(resultado).toBe(carimbada);
+    });
+
+    // Medido no dev em 03/12: o pedido tinha só `notaFiscal` e a linha DOC não saiu,
+    // porque o carimbo lia `invoicing` (Faturamento, outro campo do painel).
+    it('a NF vem de notaFiscal; o Faturamento (invoicing) não entra no carimbo', async () => {
+        mockMe = meCom(true);
+        mockCoords.mockResolvedValue(null);
+        mockLines.mockReturnValue(['l1']);
+        mockStampAsset.mockResolvedValue(ASSET);
+        let api!: ReturnType<typeof useStampedCapture>;
+        const pedidos = [{ id: 'x', notaFiscal: '4512', invoicing: 'FAT-9' }] as unknown as ServiceResponse[];
+        function Probe() {
+            api = useStampedCapture('entrega', pedidos, 'x');
+            return null;
+        }
+        act(() => {
+            TestRenderer.create(<Probe />);
+        });
+
+        await api.processCapture!(ASSET);
+
+        expect(mockLines).toHaveBeenCalledWith(expect.objectContaining({ notasFiscais: ['4512'] }));
     });
 
     it('montagem do texto lança → devolve a foto original e o log identifica o pedido', async () => {

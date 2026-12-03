@@ -54,7 +54,7 @@ jest.mock('../../../_hooks/useStampedCapture', () => ({
     },
 }));
 
-const mockPedidos = [{ id: 'a', invoicing: '123' }];
+const mockPedidos = [{ id: 'a', notaFiscal: '123' }];
 jest.mock('../../../_context/ParadaContext', () => ({
     useParada: () => ({
         recipient: null,
