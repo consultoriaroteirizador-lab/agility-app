@@ -6,6 +6,7 @@ import { useToastService } from '@/services/Toast/useToast'
 import { measure } from '@/theme'
 
 import { useParada } from '../../_context/ParadaContext'
+import { canProceedForm } from '../../_utils/formRequired'
 
 import { DynamicQuestionInput } from './DynamicQuestionInput'
 
@@ -29,26 +30,8 @@ export function SharedEtapaFormulario({ serviceType }: SharedEtapaFormularioProp
     setEtapa(2)
   }, [setEtapa])
 
-  const allQuestions = useMemo(() => {
-    const questions: { formGroupId: string; formId: string; questionId: string; text: string }[] = []
-    for (const fg of formGroups) {
-      for (const form of fg.forms) {
-        for (const q of form.questions) {
-          questions.push({ formGroupId: fg.id, formId: form.id, questionId: q.id, text: q.text })
-        }
-      }
-    }
-    return questions
-  }, [formGroups])
-
-  const canProceed = useMemo(() => {
-    return allQuestions.every((q) => {
-      const answer = formAnswersMap[q.questionId]
-      if (answer === undefined || answer === '') return false
-      if (Array.isArray(answer) && answer.length === 0) return false
-      return true
-    })
-  }, [allQuestions, formAnswersMap])
+  // Item 15: só as perguntas obrigatórias travam o "Avançar"; a opcional vazia não é enviada (submitFormAnswers).
+  const canProceed = useMemo(() => canProceedForm(formGroups, formAnswersMap), [formGroups, formAnswersMap])
 
   const handleSubmit = useCallback(async () => {
     if (!canProceed || submitting) return
@@ -115,7 +98,7 @@ export function SharedEtapaFormulario({ serviceType }: SharedEtapaFormularioProp
               />
               {!canProceed && (
                 <Text preset="text12" color="primary100" textAlign="center" marginTop="y8">
-                  * Preencha todas as perguntas para prosseguir
+                  * Preencha as perguntas obrigatórias (*) para prosseguir
                 </Text>
               )}
             </Box>

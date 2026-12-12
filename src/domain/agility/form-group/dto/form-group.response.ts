@@ -14,6 +14,8 @@ export interface QuestionResponse {
   text: string
   responseType: QuestionType
   options: string[] | null
+  /** Item 15. Ausente (backend antigo) = obrigatória. */
+  required?: boolean
 }
 
 export interface FormResponse {

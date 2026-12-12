@@ -8,6 +8,8 @@ import type { QuestionResponse, QuestionType } from '@/domain/agility/form-group
 import { measure } from '@/theme'
 
 
+import { questionLabel } from '../../_utils/formRequired'
+
 import { CheckboxGroupInput } from './CheckboxGroupInput'
 import { DatePickerInput } from './DatePickerInput'
 import { RadioGroupInput } from './RadioGroupInput'
@@ -30,7 +32,8 @@ function getKeyboardType(type: QuestionType): 'default' | 'numeric' | 'decimal-p
 }
 
 export function DynamicQuestionInput({ question, value, onChange }: DynamicQuestionInputProps) {
-  const { id, text, responseType, options } = question
+  const { id, text: questionText, responseType, options } = question
+  const text = questionLabel(question)
 
   const handleTextChange = useCallback(
     (v: string) => onChange(id, v),
@@ -60,7 +63,7 @@ export function DynamicQuestionInput({ question, value, onChange }: DynamicQuest
             title={text}
             value={(value as string) || ''}
             onChangeText={handleTextChange}
-            placeholder={text}
+            placeholder={questionText}
             keyboardType={getKeyboardType(responseType)}
             width={measure.x330}
           />
