@@ -1,0 +1,136 @@
+import React, { useCallback, useMemo, useState } from 'react'
+
+import { useRouter } from 'expo-router'
+
+import { ActivityIndicator, Box, Button, ScreenBase, Text } from '@/components'
+import { ButtonBack } from '@/components/Button/ButtonBack'
+import { useFindFormGroup } from '@/domain/agility/form-group/useCase/useFindFormGroup'
+import { FormEntityType } from '@/domain/agility/form-group-answer/dto/create-form-group-answer.request'
+import { useCreateFormGroupAnswer } from '@/domain/agility/form-group-answer/useCase/useCreateFormGroupAnswer'
+import { useFindOneRouting } from '@/domain/agility/routing/useCase/useFindOneRouting'
+import { useStartRouting } from '@/domain/agility/routing/useCase/useStartRouting'
+import { useToastService } from '@/services/Toast/useToast'
+import { measure } from '@/theme'
+
+import { buildRoutingFormAnswers } from '../_utils/preRota'
+import { DynamicQuestionInput } from '../parada/[pid]/_components/shared/DynamicQuestionInput'
+import { canProceedForm } from '../parada/[pid]/_utils/formRequired'
+
+/**
+ * Formulário pré-rota (F2 item 14): o motorista responde o grupo antes de iniciar a rota.
+ * Enviar grava a resposta com `entityType ROUTING` e inicia a rota em seguida; o backend
+ * confere a resposta no start. Liberada pela central no meio do caminho, só inicia.
+ */
+export function PreRotaFormulario({ routeId }: { routeId: string }) {
+  const router = useRouter()
+  const { showToast } = useToastService()
+  const { routing, isLoading: loadingRouting } = useFindOneRouting(routeId)
+  const preRouteForm = routing?.preRouteForm ?? null
+  const pendente = preRouteForm?.status === 'PENDING'
+  const { formGroup, isLoading: loadingGroup } = useFindFormGroup(pendente ? preRouteForm?.formGroupId : null)
+  const { createFormGroupAnswer } = useCreateFormGroupAnswer()
+  const [answers, setAnswers] = useState<Record<string, string | string[]>>({})
+  const [submitting, setSubmitting] = useState(false)
+
+  const { startRouting, isLoading: starting } = useStartRouting({
+    onSuccess: () => router.back(),
+    onError: () => showToast({ message: 'Não foi possível iniciar a rota. Tente novamente.', type: 'error' }),
+  })
+
+  const setAnswer = useCallback((questionId: string, value: string | string[]) => {
+    setAnswers((prev) => ({ ...prev, [questionId]: value }))
+  }, [])
+
+  const canProceed = useMemo(() => !!formGroup && canProceedForm([formGroup], answers), [formGroup, answers])
+
+  const enviar = useCallback(async () => {
+    if (!formGroup || !canProceed || submitting) return
+    setSubmitting(true)
+    try {
+      await createFormGroupAnswer({
+        formGroupId: formGroup.id,
+        respondedAt: new Date().toISOString(),
+        entityType: FormEntityType.ROUTING,
+        entityId: routeId,
+        formAnswers: buildRoutingFormAnswers(formGroup, answers),
+      })
+    } catch {
+      showToast({ message: 'Erro ao enviar o formulário. Tente novamente.', type: 'error' })
+      return
+    } finally {
+      setSubmitting(false)
+    }
+    startRouting(routeId)
+  }, [formGroup, canProceed, submitting, createFormGroupAnswer, routeId, answers, showToast, startRouting])
+
+  const titulo = (
+    <Text preset="textTitleScreen" fontWeightPreset="bold" color="colorTextPrimary">
+      Formulário pré-rota
+    </Text>
+  )
+
+  if (loadingRouting || (pendente && loadingGroup)) {
+    return (
+      <ScreenBase buttonLeft={<ButtonBack onPress={router.back} />} title={titulo}>
+        <ActivityIndicator />
+      </ScreenBase>
+    )
+  }
+
+  if (!pendente || !formGroup) {
+    return (
+      <ScreenBase buttonLeft={<ButtonBack onPress={router.back} />} title={titulo}>
+        <Box paddingTop="y24">
+          <Text preset="text16" color="colorTextPrimary" marginBottom="y16">
+            O formulário pré-rota desta rota já foi respondido ou liberado pela central.
+          </Text>
+          <Button title="Iniciar rota" onPress={() => startRouting(routeId)} width={measure.x330} disabled={starting} />
+        </Box>
+      </ScreenBase>
+    )
+  }
+
+  return (
+    <ScreenBase buttonLeft={<ButtonBack onPress={router.back} />} title={titulo}>
+      <Box flex={1} backgroundColor="white">
+        <Box scrollable pb="b32">
+          <Box paddingTop="y24" paddingBottom="y4">
+            <Text preset="text18" color="colorTextPrimary" fontWeightPreset="bold" marginBottom="y12">
+              {formGroup.name}
+            </Text>
+            <Text preset="text14" color="gray600" marginBottom="y16">
+              Responda antes de iniciar a rota.
+            </Text>
+
+            {formGroup.forms.map((form) => (
+              <Box key={form.id} marginBottom="y16">
+                {formGroup.forms.length > 1 && (
+                  <Text preset="text16" color="gray600" fontWeightPreset="semibold" marginBottom="y12">
+                    {form.title}
+                  </Text>
+                )}
+                {form.questions.map((question) => (
+                  <DynamicQuestionInput key={question.id} question={question} value={answers[question.id]} onChange={setAnswer} />
+                ))}
+              </Box>
+            ))}
+
+            <Box paddingBottom="y24">
+              <Button
+                title="Enviar e iniciar rota"
+                onPress={enviar}
+                width={measure.x330}
+                disabled={!canProceed || submitting || starting}
+              />
+              {!canProceed && (
+                <Text preset="text12" color="primary100" textAlign="center" marginTop="y8">
+                  * Preencha as perguntas obrigatórias (*) para prosseguir
+                </Text>
+              )}
+            </Box>
+          </Box>
+        </Box>
+      </Box>
+    </ScreenBase>
+  )
+}

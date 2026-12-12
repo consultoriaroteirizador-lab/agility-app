@@ -15,6 +15,7 @@ import { useToastService } from '@/services/Toast/useToast'
 import type { Id } from '@/types/base'
 
 import type { Parada } from '../_types/rota.types'
+import { isPreRouteFormRequiredError } from '../_utils/preRota'
 
 // ============================================
 // TIPOS
@@ -228,7 +229,10 @@ export function useRouteActions(
         },
         onError: (error) => {
             console.error('[useRouteActions] Erro ao iniciar rota:', error)
-            showToast({ message: 'Não foi possível iniciar a rota. Tente novamente.', type: 'error' })
+            // Pré-rota pendente (F2 item 14) não é falha: quem chama abre o formulário.
+            if (!isPreRouteFormRequiredError(error)) {
+                showToast({ message: 'Não foi possível iniciar a rota. Tente novamente.', type: 'error' })
+            }
             onStartError?.(error)
         },
     })
