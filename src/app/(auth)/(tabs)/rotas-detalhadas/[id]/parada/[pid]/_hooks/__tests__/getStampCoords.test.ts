@@ -1,12 +1,13 @@
 import * as Location from 'expo-location';
 
-import { getCurrentCoords } from '../getCurrentCoords';
+import { getCurrentCoords } from '@/services/location/getCurrentCoords';
+
 import { getStampCoords } from '../getStampCoords';
 
 jest.mock('expo-location', () => ({
     getLastKnownPositionAsync: jest.fn(),
 }));
-jest.mock('../getCurrentCoords', () => ({ getCurrentCoords: jest.fn() }));
+jest.mock('@/services/location/getCurrentCoords', () => ({ getCurrentCoords: jest.fn() }));
 
 const mockAtual = getCurrentCoords as jest.Mock;
 const mockUltima = Location.getLastKnownPositionAsync as jest.Mock;

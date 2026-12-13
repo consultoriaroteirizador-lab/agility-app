@@ -13,13 +13,13 @@ import type { ApplyOccurrenceRequest } from '@/domain/agility/service/dto';
 import { serviceService } from '@/domain/agility/service/serviceService';
 import { useFindOneService, useFindServicesByRoutingId, useGetServiceDraft, useRegisterOccurrence } from '@/domain/agility/service/useCase';
 import { KEY_SERVICES, moneyChangedKeys, routeStopChangedKeys } from '@/domain/queryKeys';
+import { getCurrentCoords } from '@/services/location/getCurrentCoords';
 import { loadOccurrenceReasonsMirror } from '@/services/storage/occurrenceReasonsStorage';
 import { clearParadaDraft } from '@/services/storage/paradaDraftStorage';
 import { useToastService } from '@/services/Toast/useToast';
 import { measure } from '@/theme';
 
 import { resolvePedidosDaParada } from '../../../_utils';
-import { getCurrentCoords } from '../_hooks/getCurrentCoords';
 import { useDestinoAposNota } from '../_hooks/useDestinoAposNota';
 import { useInsucessoDraft } from '../_hooks/useInsucessoDraft';
 import { stampFlowFor, useStampedCapture } from '../_hooks/useStampedCapture';

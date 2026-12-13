@@ -19,7 +19,7 @@ describe('parseOdometer', () => {
 });
 
 const valido: FuelFormState = {
-    fuelType: 'DIESEL', litersText: '45,5', totalValueCents: 25000, odometerText: '48.210',
+    fuelType: 'DIESEL', litersText: '45,5', totalValueCents: 25000, odometerText: '48.210', hourMeterText: '',
     fullTank: true, paidBy: 'COMPANY', stationName: '', photo: { uri: 'file://nota.jpg', width: 3000, height: 4000 },
     odometerPhoto: { uri: 'file://odometro.jpg', width: 3000, height: 4000 },
 };
@@ -64,7 +64,7 @@ describe('buildFuelEntryFormData', () => {
             'key-1',
         ) as unknown as FakeFormData;
         expect(fd.entries).toEqual([
-            ['fuelType', 'ETHANOL'], ['liters', '45.5'], ['totalValue', '250.00'], ['odometerKm', '48210'],
+            ['fuelType', 'ETHANOL'], ['liters', '45.5'], ['totalValue', '250.00'], ['odometerKm', '48210'], ['positionUnavailable', 'true'],
             ['fullTank', 'false'], ['paidBy', 'DRIVER'], ['stationName', 'Posto Sul'], ['idempotencyKey', 'key-1'],
             ['receipt', { uri: 'file://c.jpg', name: 'nota.jpg', type: 'image/jpeg' }],
             ['odometerPhoto', { uri: 'file://d.jpg', name: 'odometro.jpg', type: 'image/jpeg' }],

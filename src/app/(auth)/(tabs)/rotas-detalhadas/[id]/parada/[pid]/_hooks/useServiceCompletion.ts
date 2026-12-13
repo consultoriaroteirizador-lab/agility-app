@@ -7,13 +7,13 @@ import { requirementsForServiceType, ServiceFlowType } from '@/domain/agility/co
 import type { ServiceCompletionDetailsRequest } from '@/domain/agility/service/dto/request/service-completion-details.request';
 import { useCompleteServiceWithDetails } from '@/domain/agility/service/useCase';
 import { moneyChangedKeys, routeStopChangedKeys } from '@/domain/queryKeys';
+import { getCurrentCoords } from '@/services/location/getCurrentCoords';
 import { useToastService } from '@/services/Toast/useToast';
 import { parseBRLToCents } from '@/utils/parseCurrency';
 
 import { useParada } from '../_context/ParadaContext';
 import { validateCompletion } from '../_utils/completionValidation';
 
-import { getCurrentCoords } from './getCurrentCoords';
 import { useServiceUpload } from './useServiceUpload';
 
 /**

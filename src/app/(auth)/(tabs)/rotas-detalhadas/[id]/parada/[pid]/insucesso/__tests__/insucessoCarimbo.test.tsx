@@ -54,7 +54,7 @@ jest.mock('@/domain/agility/service/useCase', () => ({
     useRegisterOccurrence: () => ({ registerOccurrence: jest.fn(), isLoading: false }),
 }));
 jest.mock('../../../../_utils', () => ({ resolvePedidosDaParada: () => [] }));
-jest.mock('../../_hooks/getCurrentCoords', () => ({ getCurrentCoords: jest.fn() }));
+jest.mock('@/services/location/getCurrentCoords', () => ({ getCurrentCoords: jest.fn() }));
 jest.mock('../../_hooks/useDestinoAposNota', () => ({ useDestinoAposNota: () => jest.fn() }));
 jest.mock('../../_utils/paradaDraftCleanup', () => ({ clearParadaDraftEverywhere: jest.fn() }));
 

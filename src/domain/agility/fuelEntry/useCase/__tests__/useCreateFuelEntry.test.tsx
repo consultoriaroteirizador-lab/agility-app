@@ -40,6 +40,15 @@ it('sucesso devolve o lançamento', async () => {
     fuelEntryAPI.create.mockResolvedValue({ id: 'e1' });
     const { hook, tree, queryClient } = setup();
     await act(async () => { await expect(hook().createFuelEntry(vars)).resolves.toEqual({ id: 'e1' }); });
-    expect(fuelEntryAPI.create).toHaveBeenCalledWith(vars.payload, vars.photo, vars.odometerPhoto, 'key-1');
+    expect(fuelEntryAPI.create).toHaveBeenCalledWith(vars.payload, vars.photo, vars.odometerPhoto, 'key-1', undefined);
+    act(() => tree.unmount()); queryClient.clear();
+});
+
+it('F3 item 20: repassa a posição do envio à API', async () => {
+    fuelEntryAPI.create.mockResolvedValue({ id: 'e2' });
+    const { hook, tree, queryClient } = setup();
+    const coords = { latitude: 0, longitude: -46 };
+    await act(async () => { await hook().createFuelEntry({ ...vars, coords }); });
+    expect(fuelEntryAPI.create).toHaveBeenLastCalledWith(vars.payload, vars.photo, vars.odometerPhoto, 'key-1', coords);
     act(() => tree.unmount()); queryClient.clear();
 });
