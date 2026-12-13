@@ -112,7 +112,8 @@ export function validateFuelForm(s: FuelFormState, efficiency: EfficiencyType = 
 /**
  * Multipart do POST /fuel-entries/me. O back converte com Number(): número vai com PONTO ("45,5" vira NaN e
  * dá 400) e boolean vai como "true"/"false". `coords` (F3 item 20): a posição do celular no envio; o par só vai
- * completo, e 0 é coordenada. Sem posição (GPS negado ou lento), o envio segue sem ela.
+ * completo, e 0 é coordenada. Sem posição (GPS negado ou lento), o envio segue sem ela e vai `positionUnavailable`:
+ * o painel distingue o GPS negado do app antigo, que não manda nenhum dos dois.
  */
 export function buildFuelEntryFormData(
     p: FuelEntryPayload,
@@ -130,6 +131,8 @@ export function buildFuelEntryFormData(
     if (coords && Number.isFinite(coords.latitude) && Number.isFinite(coords.longitude)) {
         fd.append('latitude', String(coords.latitude));
         fd.append('longitude', String(coords.longitude));
+    } else {
+        fd.append('positionUnavailable', 'true');
     }
     fd.append('fullTank', p.fullTank ? 'true' : 'false');
     fd.append('paidBy', p.paidBy);

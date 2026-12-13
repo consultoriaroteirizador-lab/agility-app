@@ -62,10 +62,16 @@ describe('buildFuelEntryFormData: horímetro e posição', () => {
         expect(keys(fd)).toMatchObject({ latitude: '0', longitude: '-46' });
     });
 
-    it('com coords undefined não envia nenhuma', () => {
+    it('com coords undefined não envia nenhuma e avisa que a posição ficou indisponível', () => {
         const fd = buildFuelEntryFormData(p, FOTO as any, FOTO as any, 'k', undefined) as unknown as FakeFormData;
         expect(keys(fd)).not.toHaveProperty('latitude');
         expect(keys(fd)).not.toHaveProperty('longitude');
+        expect(keys(fd).positionUnavailable).toBe('true');
+    });
+
+    it('com posição não manda o aviso', () => {
+        const fd = buildFuelEntryFormData(p, FOTO as any, FOTO as any, 'k', { latitude: -23.5, longitude: -46.7 }) as unknown as FakeFormData;
+        expect(keys(fd)).not.toHaveProperty('positionUnavailable');
     });
 });
 

@@ -64,7 +64,7 @@ describe('buildFuelEntryFormData', () => {
             'key-1',
         ) as unknown as FakeFormData;
         expect(fd.entries).toEqual([
-            ['fuelType', 'ETHANOL'], ['liters', '45.5'], ['totalValue', '250.00'], ['odometerKm', '48210'],
+            ['fuelType', 'ETHANOL'], ['liters', '45.5'], ['totalValue', '250.00'], ['odometerKm', '48210'], ['positionUnavailable', 'true'],
             ['fullTank', 'false'], ['paidBy', 'DRIVER'], ['stationName', 'Posto Sul'], ['idempotencyKey', 'key-1'],
             ['receipt', { uri: 'file://c.jpg', name: 'nota.jpg', type: 'image/jpeg' }],
             ['odometerPhoto', { uri: 'file://d.jpg', name: 'odometro.jpg', type: 'image/jpeg' }],
