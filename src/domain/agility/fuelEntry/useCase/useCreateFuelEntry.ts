@@ -13,8 +13,14 @@ import type { FuelEntryPayload } from '../fuelEntryForm';
 export function useCreateFuelEntry() {
     const queryClient = useQueryClient();
     const { mutateAsync, isPending } = useMutation({
-        mutationFn: (v: { payload: FuelEntryPayload; photo: ReceiptPhoto; odometerPhoto: ReceiptPhoto; idempotencyKey: string }) =>
-            fuelEntryAPI.create(v.payload, v.photo, v.odometerPhoto, v.idempotencyKey),
+        mutationFn: (v: {
+            payload: FuelEntryPayload;
+            photo: ReceiptPhoto;
+            odometerPhoto: ReceiptPhoto;
+            idempotencyKey: string;
+            /** F3 item 20: posição do celular no envio; ausente sem GPS. */
+            coords?: { latitude: number; longitude: number };
+        }) => fuelEntryAPI.create(v.payload, v.photo, v.odometerPhoto, v.idempotencyKey, v.coords),
         onSettled: () => {
             void queryClient.invalidateQueries({ queryKey: [KEY_FUEL_ENTRIES] });
         },

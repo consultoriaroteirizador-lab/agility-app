@@ -2,6 +2,8 @@
 
 export type FuelType = 'DIESEL' | 'GASOLINE' | 'ETHANOL';
 export type FuelPayer = 'COMPANY' | 'DRIVER';
+/** Unidade do consumo do veículo (F3): km/L, ou L/h para quem mede por horímetro. */
+export type EfficiencyType = 'KM_L' | 'L_H';
 
 /** GET /fuel-entries/me/context */
 export interface FuelEntryContext {
@@ -10,6 +12,10 @@ export interface FuelEntryContext {
     /** Nulo para veículo flex ou sem combustível cadastrado: o motorista escolhe. */
     defaultFuelType: FuelType | null;
     lastOdometerKm: number | null;
+    /** F3 item 19: L_H troca o odômetro pelo horímetro. Ausente (back anterior à F3) = km/L. */
+    efficiencyType?: EfficiencyType;
+    /** Último horímetro registrado do veículo L/h (h). */
+    lastHourMeter?: number | null;
     rechargeOnly: boolean;
     /** O veículo é da empresa: abastecimento pago pelo motorista vira pedido de reembolso. */
     reimbursable: boolean;
@@ -37,6 +43,8 @@ export interface FuelEntry {
     odometerKm: number | null;
     previousOdometerKm: number | null;
     odometerInconsistent: boolean;
+    /** Horímetro (h) no veículo L/h (F3). Ausente em back anterior à F3. */
+    hourMeter?: number | null;
     paidBy: FuelPayer;
     status: 'ACTIVE' | 'VOIDED';
     voidReason: string | null;

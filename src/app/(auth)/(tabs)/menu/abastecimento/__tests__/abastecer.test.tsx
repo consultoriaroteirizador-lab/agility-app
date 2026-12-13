@@ -44,6 +44,9 @@ jest.mock('@/components/Modal/Modal', () => ({
     },
 }));
 
+const mockCoords = jest.fn();
+jest.mock('@/services/location/getCurrentCoords', () => ({ getCurrentCoords: () => mockCoords() }));
+
 const mockCreate = jest.fn();
 const mockRefetch = jest.fn();
 type Ctx = { context: unknown; isLoading: boolean; isError: boolean; error: unknown; refetch: jest.Mock };
@@ -69,6 +72,7 @@ beforeEach(() => {
     mockUuidSeq = 0;
     mockModalProps = null;
     mockUseContext.mockReturnValue({ context: CONTEXTO, isLoading: false, isError: false, error: null, refetch: mockRefetch });
+    mockCoords.mockResolvedValue(undefined);
 });
 
 function render() {
@@ -385,5 +389,50 @@ describe('valor total e preco por litro', () => {
         });
         expect(mockModalProps?.isVisible ?? false).toBe(false);
         expect(mockCreate).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe('F3: veículo L/h e posição no envio', () => {
+    const CONTEXTO_LH = { ...CONTEXTO, efficiencyType: 'L_H', lastOdometerKm: null, lastHourMeter: 1000 };
+
+    it('veículo L/h: pede o horímetro do painel, com o último registrado, e a foto do horímetro', () => {
+        mockUseContext.mockReturnValue({ context: CONTEXTO_LH, isLoading: false, isError: false, error: null, refetch: mockRefetch });
+        const t = render();
+        expect(campo(t, 'Horímetro do painel (h)')).toBeDefined();
+        expect(campo(t, 'Odômetro do painel (km)')).toBeUndefined();
+        expect(temTexto(t, 'Último registrado: 1.000 h')).toBe(true);
+        expect(picker(t, 'Foto do horímetro')).toBeDefined();
+    });
+
+    it('veículo L/h: envia o horímetro e a posição do celular', async () => {
+        mockUseContext.mockReturnValue({ context: CONTEXTO_LH, isLoading: false, isError: false, error: null, refetch: mockRefetch });
+        mockCoords.mockResolvedValue({ latitude: -23.5, longitude: -46.7, accuracy: 12 });
+        mockCreate.mockResolvedValue({ totalValue: 250, liters: 45.5, paidBy: 'COMPANY', odometerKm: null, hourMeter: 1010.5 });
+        const t = render();
+        act(() => {
+            campo(t, 'Litros').props.onChangeText('45,5');
+            t.root.findAll((n) => typeof n.props.onChangeCents === 'function')[0].props.onChangeCents(25000);
+            campo(t, 'Horímetro do painel (h)').props.onChangeText('1010,5');
+            picker(t, 'Foto da nota').props.onPhotosChange([FOTO]);
+            picker(t, 'Foto do horímetro').props.onPhotosChange([FOTO_ODOMETRO]);
+        });
+        await act(async () => {
+            await botao(t).props.onPress();
+        });
+        const arg = mockCreate.mock.calls[0][0];
+        expect(arg.payload).toMatchObject({ hourMeter: 1010.5 });
+        expect(arg.payload).not.toHaveProperty('odometerKm');
+        expect(arg.coords).toEqual({ latitude: -23.5, longitude: -46.7 });
+    });
+
+    it('sem GPS: envia mesmo assim, sem posição', async () => {
+        mockCreate.mockResolvedValue({ ...IGUAL, odometerInconsistent: false, previousOdometerKm: 48000 });
+        const t = render();
+        preencher(t);
+        await act(async () => {
+            await botao(t).props.onPress();
+        });
+        expect(mockCreate).toHaveBeenCalledTimes(1);
+        expect(mockCreate.mock.calls[0][0].coords).toBeUndefined();
     });
 });

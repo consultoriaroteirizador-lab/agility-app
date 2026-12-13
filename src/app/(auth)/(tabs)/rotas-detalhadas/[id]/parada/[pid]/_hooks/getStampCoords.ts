@@ -1,6 +1,6 @@
 import * as Location from 'expo-location';
 
-import { CapturedCoords, getCurrentCoords } from './getCurrentCoords';
+import { CapturedCoords, getCurrentCoords } from '@/services/location/getCurrentCoords';
 
 /** Idade máxima da última posição conhecida aceita para o carimbo (2 min). */
 const ULTIMA_POSICAO_MAX_AGE_MS = 120000;

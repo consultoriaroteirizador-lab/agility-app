@@ -9,9 +9,9 @@ import {
     useStartAttendance,
 } from '@/domain/agility/service/useCase';
 import { routeStopChangedKeys } from '@/domain/queryKeys';
+import { getCurrentCoords } from '@/services/location/getCurrentCoords';
 import { useToastService } from '@/services/Toast/useToast';
 
-import { getCurrentCoords } from './getCurrentCoords';
 
 interface UseStopActionsParams {
     serviceId: string;

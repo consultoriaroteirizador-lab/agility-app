@@ -26,6 +26,7 @@ jest.mock('@/components/Icon/LocalIcon', () => ({ LocalIcon: () => null }));
 jest.mock('@expo/vector-icons', () => ({ Ionicons: () => null }));
 jest.mock('@/components/Input/Input', () => ({ Input: () => null }));
 jest.mock('@/components/MultiPhotoPicker', () => ({ MultiPhotoPicker: () => null }));
+jest.mock('@/services/location/getCurrentCoords', () => ({ getCurrentCoords: jest.fn().mockResolvedValue(undefined) }));
 
 const mockRouter = { push: jest.fn(), back: jest.fn(), replace: jest.fn() };
 jest.mock('expo-router', () => ({ useRouter: () => mockRouter, router: mockRouter }));

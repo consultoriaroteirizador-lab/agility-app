@@ -70,7 +70,7 @@ jest.mock('@/domain/agility/service/serviceUploadUtils', () => ({
     uploadBase64Signature: jest.fn().mockResolvedValue(null),
 }));
 
-jest.mock('../getCurrentCoords', () => ({
+jest.mock('@/services/location/getCurrentCoords', () => ({
     getCurrentCoords: jest.fn().mockResolvedValue(undefined),
 }));
 

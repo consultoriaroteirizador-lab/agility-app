@@ -10,7 +10,7 @@
  * @module rotas-detalhadas/parada/insucesso/occurrenceLocation
  */
 
-import type { CapturedCoords } from '../_hooks/getCurrentCoords'
+import type { CapturedCoords } from '@/services/location/getCurrentCoords'
 
 export interface OccurrenceLocationPayload {
     latitude: number

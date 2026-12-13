@@ -18,6 +18,7 @@ import {
     confirmPriceMessage,
     FUEL_LABEL,
     FUEL_TYPES,
+    formatHours,
     formatKm,
     fuelContextErrorMessage,
     fuelEntryErrorMessage,
@@ -37,11 +38,12 @@ import {
     type FuelType,
 } from '@/domain/agility/fuelEntry';
 import { useSubmitLock } from '@/hooks/useSubmitLock';
+import { getCurrentCoords } from '@/services/location/getCurrentCoords';
 import { useToastService } from '@/services/Toast/useToast';
 import { measure } from '@/theme';
 
 type Campos = Omit<FuelFormState, 'fuelType'>;
-const INICIAL: Campos = { litersText: '', totalValueCents: null, odometerText: '', fullTank: true, paidBy: 'COMPANY', stationName: '', photo: null, odometerPhoto: null };
+const INICIAL: Campos = { litersText: '', totalValueCents: null, odometerText: '', hourMeterText: '', fullTank: true, paidBy: 'COMPANY', stationName: '', photo: null, odometerPhoto: null };
 const PAGADORES: { value: FuelPayer; label: string }[] = [
     { value: 'COMPANY', label: 'Empresa' },
     { value: 'DRIVER', label: 'Eu' },
@@ -113,7 +115,9 @@ export default function AbastecerScreen() {
     }
 
     const fuelType = escolhido ?? context.defaultFuelType;
-    const { payload, problem } = validateFuelForm({ ...campos, fuelType });
+    // F3 item 19: o veículo L/h lança o horímetro do painel no lugar do odômetro.
+    const porHora = context.efficiencyType === 'L_H';
+    const { payload, problem } = validateFuelForm({ ...campos, fuelType }, porHora ? 'L_H' : 'KM_L');
 
     const precoLitro = pricePerLiterCents(campos.litersText, campos.totalValueCents);
     const precoSuspeito = precoLitro !== null && !isPricePerLiterPlausible(precoLitro);
@@ -135,7 +139,10 @@ export default function AbastecerScreen() {
         const odometerPhoto = campos.odometerPhoto;
         await run(async () => {
             try {
-                const entry = await createFuelEntry({ payload, photo, odometerPhoto, idempotencyKey });
+                // F3 item 20: a posição vai junto quando o GPS responde (best-effort, nunca lança, desiste em 5 s).
+                const posicao = await getCurrentCoords();
+                const coords = posicao ? { latitude: posicao.latitude, longitude: posicao.longitude } : undefined;
+                const entry = await createFuelEntry({ payload, photo, odometerPhoto, idempotencyKey, coords });
                 setIdempotencyKey(Crypto.randomUUID());
                 // A mesma chave devolve o lançamento da tentativa anterior: se o motorista editou depois, avisa.
                 showToast(
@@ -194,6 +201,22 @@ export default function AbastecerScreen() {
                         )}
                     </Box>
 
+                    {porHora ? (
+                    <Box>
+                        <Input
+                            title="Horímetro do painel (h)"
+                            placeholder="Ex.: 1010,5"
+                            keyboardType="decimal-pad"
+                            value={campos.hourMeterText}
+                            onChangeText={(hourMeterText: string) => update({ hourMeterText })}
+                        />
+                        {context.lastHourMeter != null && (
+                            <Text mt="t4" fontSize={measure.m12} color="colorTextSecondary">
+                                {`Último registrado: ${formatHours(context.lastHourMeter)}`}
+                            </Text>
+                        )}
+                    </Box>
+                    ) : (
                     <Box>
                         <Input
                             title="Odômetro do painel (km)"
@@ -208,9 +231,10 @@ export default function AbastecerScreen() {
                             </Text>
                         )}
                     </Box>
+                    )}
 
                     <MultiPhotoPicker
-                        label="Foto do odômetro"
+                        label={porHora ? 'Foto do horímetro' : 'Foto do odômetro'}
                         maxPhotos={1}
                         allowGallery={false}
                         photos={campos.odometerPhoto ? [campos.odometerPhoto as never] : []}

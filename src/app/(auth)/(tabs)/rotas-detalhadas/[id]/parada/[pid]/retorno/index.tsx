@@ -16,6 +16,7 @@ import { useCompleteServiceWithDetails, useFindOneService } from '@/domain/agili
 import { useRouteDirections } from '@/domain/ors/useRouteDirections';
 import { KEY_ROUTINGS, KEY_SERVICES } from '@/domain/queryKeys';
 import { formatHHmm } from '@/functions';
+import { getCurrentCoords } from '@/services/location/getCurrentCoords';
 import { useToastService } from '@/services/Toast/useToast';
 import { measure } from '@/theme';
 
@@ -23,7 +24,6 @@ import { useIsFieldServiceRoute } from '../../../../../_rotas/hooks';
 import { splitRouteAtLastStop } from '../_components/shared/geo';
 import { Map, MapPoint } from '../_components/shared/Map';
 import { useStopActions, useUserLocation } from '../_hooks';
-import { getCurrentCoords } from '../_hooks/getCurrentCoords';
 import { montarReturnChecklist } from '../_utils/returnChecklist';
 import { othersConcluidos } from '../_utils/returnGate';
 import { returnReasonLabel } from '../_utils/returnReason';

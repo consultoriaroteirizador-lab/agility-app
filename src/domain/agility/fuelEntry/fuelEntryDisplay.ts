@@ -1,6 +1,5 @@
 import { erroDeRede, erroDeTimeout, mensagemDaApi } from '@/api/apiErrorMessage';
 import { appDayKey, formatHHmm } from '@/functions/dateFunctions';
-
 import { formatCurrency } from '@/utils/formatCurrency';
 
 import type { FuelEntry, FuelEntryReimbursement, FuelType } from './dto/types';
@@ -35,6 +34,8 @@ export function formatDecimalBR(n: number, maxDecimals: number): string {
 
 export const formatLiters = (n: number) => `${formatDecimalBR(n, 3)} L`;
 export const formatKm = (n: number) => `${formatDecimalBR(n, 0)} km`;
+/** Horímetro (F3): "1.010,5 h". */
+export const formatHours = (n: number) => `${formatDecimalBR(n, 1)} h`;
 
 /** "dd/MM/yyyy HH:mm" no fuso da operação, nunca no do aparelho. */
 export function formatFilledAt(iso: string): string {

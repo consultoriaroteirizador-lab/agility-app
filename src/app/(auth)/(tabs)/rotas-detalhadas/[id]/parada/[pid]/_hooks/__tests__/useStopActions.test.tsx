@@ -18,7 +18,7 @@ jest.mock('expo-router', () => ({ useRouter: () => mockRouter }));
 const mockShowToast = jest.fn();
 jest.mock('@/services/Toast/useToast', () => ({ useToastService: () => ({ showToast: mockShowToast }) }));
 
-jest.mock('../getCurrentCoords', () => ({ getCurrentCoords: jest.fn().mockResolvedValue(undefined) }));
+jest.mock('@/services/location/getCurrentCoords', () => ({ getCurrentCoords: jest.fn().mockResolvedValue(undefined) }));
 
 let startSuccess: (() => void) | undefined;
 let attendanceSuccess: (() => void) | undefined;

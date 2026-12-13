@@ -19,7 +19,7 @@ describe('parseOdometer', () => {
 });
 
 const valido: FuelFormState = {
-    fuelType: 'DIESEL', litersText: '45,5', totalValueCents: 25000, odometerText: '48.210',
+    fuelType: 'DIESEL', litersText: '45,5', totalValueCents: 25000, odometerText: '48.210', hourMeterText: '',
     fullTank: true, paidBy: 'COMPANY', stationName: '', photo: { uri: 'file://nota.jpg', width: 3000, height: 4000 },
     odometerPhoto: { uri: 'file://odometro.jpg', width: 3000, height: 4000 },
 };
