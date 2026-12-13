@@ -72,6 +72,10 @@ async function assignVehicle(id: Id, vehicleId: Id): Promise<BaseResponse<Routin
     return routingAPI.assignVehicle(id, vehicleId)
 }
 
+async function reopenStop(routingId: Id, serviceId: Id): Promise<BaseResponse<{ routingId: string; serviceId: string }>> {
+    return routingAPI.reopenStop(routingId, serviceId)
+}
+
 async function start(id: Id): Promise<BaseResponse<RoutingResponse>> {
     return routingAPI.start(id)
 }
@@ -131,6 +135,7 @@ export const routingService = {
     unassignDriver,
     assignVehicle,
     start,
+    reopenStop,
     complete,
     cancel,
     remove,

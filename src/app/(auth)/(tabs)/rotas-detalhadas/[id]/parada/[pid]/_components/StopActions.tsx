@@ -12,6 +12,7 @@ export const StopActions = ({
     isInAttendance,
     isCompleted,
     isCanceled,
+    isFailed,
     hasArrivedAtLocation,
     hasOtherServiceInProgress,
     canStartService,
@@ -25,6 +26,8 @@ export const StopActions = ({
     onServiceCompleted,
     onServiceNotCompleted,
     onCompleteRouting,
+    onReopen,
+    isReopening = false,
 }: StopActionsProps) => {
     // "Atendendo" é a fonte de verdade que abre Realizado/Não realizado.
     const attending = isInAttendance || hasArrivedAtLocation;
@@ -33,7 +36,7 @@ export const StopActions = ({
             {/* Não é a próxima e não está em execução → só "Indo pra lá".
                 Gate por canStartService: iniciar tb respeita ordem/uma-por-vez
                 (não só o "Estou aqui"), senão dá pra furar a regra pela partida. */}
-            {!isNextStop && !isInProgress && !attending && (
+            {!isNextStop && !isInProgress && !attending && !isFailed && (
                 <Button
                     title={isStarting ? "Iniciando..." : "Indo pra lá"}
                     preset="outline"
@@ -103,6 +106,26 @@ export const StopActions = ({
                         Parada concluída com sucesso
                     </Text>
                 </Box>
+            )}
+
+            {/* Insucesso: a parada pode voltar pendente no fim da rota (F6, item 22) */}
+            {isFailed && (
+                <>
+                    <Box backgroundColor="redError" p="y16" borderRadius="s12" alignItems="center">
+                        <Text preset="text14" color="redError" fontWeightPreset='semibold'>
+                            Parada com insucesso
+                        </Text>
+                    </Box>
+                    {onReopen && (
+                        <Button
+                            title={isReopening ? "Reabrindo..." : "Reabrir parada"}
+                            preset="outline"
+                            onPress={onReopen}
+                            disabled={isReopening}
+                            width={measure.x330}
+                        />
+                    )}
+                </>
             )}
 
             {/* If canceled */}

@@ -78,6 +78,7 @@ export const useStopStatus = ({
         const isInAttendance = service?.isInAttendance === true || service?.status === ServiceStatus.IN_ATTENDANCE; // atendendo
         const isCompleted = service?.isCompleted === true;
         const isCanceled = service?.isCanceled === true;
+        const isFailed = service?.isFailed === true || service?.status === ServiceStatus.FAILED;
 
         // Irmãos = pedidos da MESMA PARADA (mesmo grupo contíguo). Com a Camada 2
         // uma porta tem N notas; iniciar a nota 1 não pode contar como "outra
@@ -162,6 +163,7 @@ export const useStopStatus = ({
             isInAttendance,
             isCompleted,
             isCanceled,
+            isFailed,
             canStartService,
             isNextStop,
             hasOtherServiceInProgress,
