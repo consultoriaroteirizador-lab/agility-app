@@ -123,6 +123,14 @@ async function start(id: Id): Promise<BaseResponse<RoutingResponse>> {
     return data
 }
 
+/** Reabre a parada com insucesso no fim da rota em andamento (F6, item 22). */
+async function reopenStop(routingId: Id, serviceId: Id): Promise<BaseResponse<{ routingId: string; serviceId: string }>> {
+    const { data } = await apiAgility.post<BaseResponse<{ routingId: string; serviceId: string }>>(
+        `/routings/${routingId}/services/${serviceId}/reopen`,
+    )
+    return data
+}
+
 async function complete(id: Id): Promise<BaseResponse<RoutingResponse>> {
     const { data } = await apiAgility.patch<BaseResponse<RoutingResponse>>(`/routings/${id}/complete`)
     return data
@@ -239,6 +247,7 @@ export const routingAPI = {
     unassignDriver,
     assignVehicle,
     start,
+    reopenStop,
     complete,
     cancel,
     remove,
