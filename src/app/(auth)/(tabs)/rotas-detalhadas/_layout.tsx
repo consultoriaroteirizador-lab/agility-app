@@ -4,6 +4,7 @@ export default function RotasDetalhadasLayout() {
   return (
     <Stack screenOptions={{ headerShown: false }}>
       <Stack.Screen name="[id]/index" />
+      <Stack.Screen name="[id]/pre-rota" />
       <Stack.Screen name="[id]/parada/[pid]/index" />
       <Stack.Screen name="[id]/parada/[pid]/dados-servico" />
       <Stack.Screen name="[id]/parada/[pid]/entrega" />

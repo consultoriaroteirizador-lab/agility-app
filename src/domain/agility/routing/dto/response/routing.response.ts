@@ -60,9 +60,18 @@ export interface RoutingLoadPlanEntry {
  * Routing response DTO
  * Maps to RoutingEntity.toJson() from backend
  */
+/** Formulário pré-rota da rota (F2 item 14). Espelho de agility-services `PreRouteFormInfo`. */
+export interface PreRouteFormInfo {
+    formGroupId: string
+    formGroupName: string
+    status: 'PENDING' | 'ANSWERED' | 'WAIVED'
+}
+
 export interface RoutingResponse {
     /** Routing unique identifier */
     id: string
+    /** Só no `GET /routings/:id`; `null` sem pré-rota; ausente no backend antigo. */
+    preRouteForm?: PreRouteFormInfo | null
 
     /** Routing code */
     code: string

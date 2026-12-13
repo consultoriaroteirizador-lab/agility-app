@@ -21,7 +21,6 @@ import { useRouter } from 'expo-router'
 
 import { ServiceFlowTheme } from '@/components'
 import type { RoutingResponse } from '@/domain/agility/routing/dto'
-import { RoutingStatus } from '@/domain/agility/routing/dto/types'
 import { useFindMyRoutings } from '@/domain/agility/routing/useCase'
 import { KEY_ROUTINGS } from '@/domain/queryKeys'
 import { useToastService } from '@/services/Toast/useToast'
@@ -40,6 +39,7 @@ import type {
     RotaTabType,
 } from '../_types/rota.types'
 import type { DevolucaoRow, InsucessoRow, ParadaCountResult } from '../_utils'
+import { decidirInicio, isPreRouteFormRequiredError, preRotaHref } from '../_utils/preRota'
 
 // ============================================
 // TIPOS
@@ -272,6 +272,10 @@ export function RotaProvider({ children, routeId }: RotaProviderProps) {
         setNavigationPopup,
         navigationStop,
     } = useRouteActions(routeId, {
+        // F2 item 14: o backend recusou o início com o pré-rota pendente (o cache achava que não).
+        onStartError: (error) => {
+            if (isPreRouteFormRequiredError(error)) router.push(preRotaHref(routeId))
+        },
         onRouteCompleted: async () => {
             console.log('[RotaContext] Rota concluída com sucesso')
             // Invalidar queries de rotas para recarregar a lista na tela principal
@@ -327,19 +331,22 @@ export function RotaProvider({ children, routeId }: RotaProviderProps) {
     // enquanto houver OUTRA já em andamento (IN_PROGRESS). Esta tela é acessível por
     // notificação/lista, então o botão "Iniciar Rota" também precisa dessa validação.
     const { routings } = useFindMyRoutings()
+    // F2 item 14: com o formulário pré-rota pendente, abre o formulário em vez de iniciar.
     const iniciarRota = useCallback(() => {
-        const outraEmAndamento = routings.find(
-            (r) => r.id !== routeId && r.status === RoutingStatus.IN_PROGRESS,
-        )
-        if (outraEmAndamento) {
+        const decisao = decidirInicio({ routeId, routings, preRouteForm: routing?.preRouteForm })
+        if (decisao === 'OUTRA_EM_ANDAMENTO') {
             showToast({
                 message: 'Você já tem uma rota em andamento. Conclua-a antes de iniciar outra.',
                 type: 'error',
             })
             return
         }
+        if (decisao === 'PRE_ROTA') {
+            router.push(preRotaHref(routeId))
+            return
+        }
         iniciarRotaBase()
-    }, [routings, routeId, iniciarRotaBase, showToast])
+    }, [routings, routeId, routing?.preRouteForm, router, iniciarRotaBase, showToast])
 
     // ========================================
     // VALOR DO CONTEXT
