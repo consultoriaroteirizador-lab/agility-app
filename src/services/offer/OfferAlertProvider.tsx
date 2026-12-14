@@ -1,14 +1,14 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { Modal, Platform, Vibration } from 'react-native';
 
+import { useQueryClient } from '@tanstack/react-query';
 import { router } from 'expo-router';
 
-import { erroTransitorio, mensagemDaApi } from '@/api/apiErrorMessage';
+import { erroTransitorio } from '@/api/apiErrorMessage';
 import { useUserLocation } from '@/app/(auth)/(tabs)/rotas-detalhadas/[id]/parada/[pid]/_hooks/useUserLocation';
 import { Box, Button, Text, TextButton } from '@/components';
 import { useFindOneDriver } from '@/domain/agility/driver/useCase';
 import { segundosAteExpirar } from '@/domain/agility/offer/offerExpiry';
-import { resumoDaOferta } from '@/domain/agility/offer/resumoOferta';
 import {
   activeOffer,
   addOffer,
@@ -21,9 +21,11 @@ import {
   syncWithBroadcasting,
 } from '@/domain/agility/offer/offerStore';
 import type { OfferPayload, PendingOffer, SilencedOffers } from '@/domain/agility/offer/offerStore';
+import { resumoDaOferta } from '@/domain/agility/offer/resumoOferta';
 import { payloadDeAceite, useAcceptRouting, useFindBroadcastingRoutings } from '@/domain/agility/routing/useCase';
 import { useAppSafeArea } from '@/hooks';
 import { useAuthCredentialsService } from '@/services/authCredentials/useAuthCredentialsService';
+import { KEY_OFERTAS, desfechoDoAceite } from '@/services/offer/acceptOfferError';
 import { useToastService } from '@/services/Toast/useToast';
 import { measure } from '@/theme';
 
@@ -75,6 +77,7 @@ export function OfferAlertProvider({ children }: { children: React.ReactNode }) 
   const isAvailable = !!driver?.isAvailable;
   const { userLocation } = useUserLocation();
   const { acceptRoutingAsync, isLoading } = useAcceptRouting();
+  const queryClient = useQueryClient();
 
   const [offers, setOffers] = useState<PendingOffer[]>([]);
   // Memória das ofertas que o motorista já dispensou neste aparelho — por
@@ -217,9 +220,12 @@ export function OfferAlertProvider({ children }: { children: React.ReactNode }) 
       // novo. Uma resposta definitiva do servidor (409 tomada, 400 regra): sai
       // da fila.
       if (!erroTransitorio(error)) setOffers((list) => dropOffer(list, offerId));
-      showToast({ message: mensagemDaApi(error, 'Esta oferta não está mais disponível'), type: 'error' });
+      const { mensagem, ofertaFora } = desfechoDoAceite(error);
+      // Oferta retirada, vencida ou tomada (M2 do item 7): a lista recarrega já, sem esperar o poll.
+      if (ofertaFora) void queryClient.invalidateQueries({ queryKey: [...KEY_OFERTAS] });
+      showToast({ message: mensagem, type: 'error' });
     }
-  }, [current, acceptRoutingAsync, userLocation, showToast]);
+  }, [current, acceptRoutingAsync, userLocation, showToast, queryClient]);
 
   // Evita recriar o objeto de contexto a cada render (o tique de 1s, quando
   // ativo, re-renderiza este provider várias vezes por minuto) — sem isto,

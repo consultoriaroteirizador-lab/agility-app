@@ -2,15 +2,16 @@ import { useEffect, useMemo, useState } from 'react';
 import { RefreshControl, ScrollView } from 'react-native';
 
 import { useIsFocused } from '@react-navigation/native';
+import { useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 
-import { mensagemDaApi } from '@/api/apiErrorMessage';
 import { ActivityIndicator, Box, Button, ScreenBase, Text, TouchableOpacityBox } from '@/components';
 import { Icon } from '@/components/Icon/Icon';
 import { useFindOneDriver } from '@/domain/agility/driver/useCase';
 import { segundosAteExpirar } from '@/domain/agility/offer/offerExpiry';
 import { payloadDeAceite, useAcceptRouting, useFindBroadcastingRoutings } from '@/domain/agility/routing/useCase';
 import { useAuthCredentialsService } from '@/services';
+import { KEY_OFERTAS, desfechoDoAceite } from '@/services/offer/acceptOfferError';
 import { useToastService } from '@/services/Toast/useToast';
 import { measure } from '@/theme';
 
@@ -220,6 +221,7 @@ function OfertaCard({ oferta, onPress, onAceitar, isAccepting }: OfertaCardProps
 
 export default function OfertasScreen() {
   const { showToast } = useToastService();
+  const queryClient = useQueryClient();
   const [acceptingId, setAcceptingId] = useState<string | null>(null);
 
   const { acceptRouting, isLoading: isAcceptingRoute } = useAcceptRouting({
@@ -228,7 +230,9 @@ export default function OfertasScreen() {
       router.push('/(auth)/(tabs)');
     },
     onError: (error: unknown) => {
-      showToast({ message: mensagemDaApi(error, 'Erro ao aceitar rota'), type: 'error' });
+      const { mensagem, ofertaFora } = desfechoDoAceite(error, 'Erro ao aceitar rota');
+      if (ofertaFora) void queryClient.invalidateQueries({ queryKey: [...KEY_OFERTAS] });
+      showToast({ message: mensagem, type: 'error' });
     },
   });
 
