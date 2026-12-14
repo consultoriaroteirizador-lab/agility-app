@@ -1,13 +1,13 @@
 import { useMemo, useRef, useState } from 'react';
 
+
+import { useQueryClient } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 
-import { mensagemDaApi } from '@/api/apiErrorMessage';
 import { ActivityIndicator, Box, Text, Button, Image, ScreenBase } from '@/components';
 import { ButtonBack } from '@/components/Button/ButtonBack';
 import { Icon } from '@/components/Icon/Icon';
 import Modal from '@/components/Modal/Modal';
-import { TouchableOpacityBox } from '@/components/RestyleComponent/RestyleComponent';
 import { formatAddress } from '@/domain/agility/address/dto';
 import { textoAceitarOferta } from '@/domain/agility/offer/resumoOferta';
 import { payloadDeAceite, useFindOneRouting, useAcceptRouting } from '@/domain/agility/routing/useCase';
@@ -16,13 +16,14 @@ import { ServiceType } from '@/domain/agility/service/dto/types';
 import { linesTitle, serviceLines, splitByDirection } from '@/domain/agility/service/serviceLines';
 import { useFindServicesByRoutingId } from '@/domain/agility/service/useCase';
 import { useAppSafeArea } from '@/hooks';
+import { KEY_OFERTAS, desfechoDoAceite } from '@/services/offer/acceptOfferError';
 import { useToastService } from '@/services/Toast/useToast';
 import { measure } from '@/theme';
 import { formatDateOnly } from '@/utils/formatDate';
 
 import { MapaParadasModal } from '../../rotas-detalhadas/[id]/_components/MapaParadasModal';
-import { ServiceLinesModal } from '../../rotas-detalhadas/[id]/parada/[pid]/_components/shared/ServiceLinesModal';
 import { useCompartimentoDe } from '../../rotas-detalhadas/[id]/_hooks/useCompartimentoDe';
+import { ServiceLinesModal } from '../../rotas-detalhadas/[id]/parada/[pid]/_components/shared/ServiceLinesModal';
 import { useUserLocation } from '../../rotas-detalhadas/[id]/parada/[pid]/_hooks/useUserLocation';
 import { ItensDaParada } from '../_components/ItensDaParada';
 import { distanciaLinhaReta, itensDaParada, resumirCarga } from '../_utils/cargaOferta';
@@ -93,6 +94,7 @@ export default function OfertaDetalhadaScreen() {
     refetch: refetchServices,
   } = useFindServicesByRoutingId(routingId);
   const { showToast } = useToastService();
+  const queryClient = useQueryClient();
   const safeArea = useAppSafeArea();
   // Oferta sem veículo não tem plano: o callback devolve null e nada aparece.
   const compartimentoDe = useCompartimentoDe(routingId);
@@ -119,7 +121,13 @@ export default function OfertaDetalhadaScreen() {
     },
     onError: (error: unknown) => {
       isAcceptingRef.current = false;
-      showToast({ message: mensagemDaApi(error, 'Erro ao aceitar rota'), type: 'error' });
+      const { mensagem, ofertaFora } = desfechoDoAceite(error, 'Erro ao aceitar rota');
+      if (ofertaFora) {
+        // A tela passa a mostrar a oferta como indisponível, e a lista recarrega.
+        void queryClient.invalidateQueries({ queryKey: [...KEY_OFERTAS] });
+        refetchRouting();
+      }
+      showToast({ message: mensagem, type: 'error' });
     },
   });
 
