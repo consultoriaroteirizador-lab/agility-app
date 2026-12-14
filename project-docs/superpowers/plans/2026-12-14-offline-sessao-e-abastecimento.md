@@ -211,9 +211,9 @@ Uma sessão, subagent-driven, nesta ordem:
    - Ver também no painel (Abastecimentos) a data correta e a rota do dia vinculada.
 6. **Prod:** back antes do app.
 
-## Parte 2 (próximo plano): execução da rota offline
+## Parte 2: execução da rota offline
 
-Não planejado em detalhe. As duas decisões de produto foram tomadas em 14/12/2026.
+Plano detalhado: `project-docs/superpowers/plans/2026-12-14-offline-parte2-execucao-da-rota.md`. As duas decisões de produto foram tomadas em 14/12/2026, e o detalhe delas está abaixo.
 
 1. **Código de retirada e entrega sem rede — DECIDIDO em 14/12/2026: conferência no envio + dígito verificador.**
    - O aparelho **nunca** recebe o código, nem hash, nem cifrado. Com 4 dígitos (10.000 combinações), qualquer material de conferência no aparelho é quebrado por força bruta em minutos, e iria para todos os motoristas em todas as paradas. Isso desfaria a regra "o motorista nunca recebe o código".
