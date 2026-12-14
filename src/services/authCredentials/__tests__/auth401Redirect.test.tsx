@@ -291,4 +291,21 @@ describe('Tratamento de 401 -> redireciona para login', () => {
     expect(goLoginScreen).toHaveBeenCalledTimes(1);
     refreshSpy.mockRestore();
   });
+
+  it('8) 401 + refresh sem rede -> NÃO desloga e rejeita o erro original', async () => {
+    mockAuthStorageGet.mockResolvedValue(makeCreds());
+    const refreshSpy = jest
+      .spyOn(authService, 'refreshToken')
+      .mockRejectedValue({ error: { code: 'AU-000' } });
+    renderer = await mountProvider();
+
+    set401Adapter();
+    const { error } = await fireRequest();
+    await flush();
+
+    expect(refreshSpy).toHaveBeenCalledTimes(1);
+    expect(goLoginScreen).not.toHaveBeenCalled();
+    expect(error?.response?.status).toBe(401); // erro original, não o do refresh
+    refreshSpy.mockRestore();
+  });
 });
