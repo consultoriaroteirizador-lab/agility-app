@@ -213,10 +213,16 @@ Uma sessão, subagent-driven, nesta ordem:
 
 ## Parte 2 (próximo plano): execução da rota offline
 
-Não planejado em detalhe. Começa depois de duas decisões de produto:
+Não planejado em detalhe. Das duas decisões de produto, a primeira foi tomada; a segunda continua aberta.
 
-1. **Código de retirada e entrega sem rede.** Hoje o servidor confere (`service.service.ts:2214` e `:2902`). Opções: mandar um hash do código para o aparelho conferir localmente, ou aceitar e validar na sincronização (e definir o que acontece se estiver errado).
-2. **Ação offline recusada pelo servidor** porque a central mexeu na rota (forçar parada, reatribuir, cancelar, replanejar): descartar, avisar o motorista, abrir ticket para a central?
+1. **Código de retirada e entrega sem rede — DECIDIDO em 14/12/2026: conferência no envio + dígito verificador.**
+   - O aparelho **nunca** recebe o código, nem hash, nem cifrado. Com 4 dígitos (10.000 combinações), qualquer material de conferência no aparelho é quebrado por força bruta em minutos, e iria para todos os motoristas em todas as paradas. Isso desfaria a regra "o motorista nunca recebe o código".
+   - Online, nada muda: o servidor confere na hora (`service.service.ts:2214` e `:2902`).
+   - Offline, o motorista digita o código e a ação vai para a fila. Na sincronização o servidor confere. Se não bater, a ação **não é desfeita**: fica marcada como "código não confere" (registro de auditoria, como o `CODE_BYPASS`) e a central é alertada. Foto, assinatura e GPS ficam como prova.
+   - **Dígito verificador:** o código passa a ter 4 dígitos sorteados + 1 verificador (5 no total), pelo algoritmo de **Damm**. Ele pega todo erro de um dígito e toda troca de dois dígitos vizinhos, e o Luhn não pega a troca 09↔90. O app confere o verificador offline e avisa "Código inválido, confira com o cliente" sem saber qual é o código certo. Isso só pega engano de digitação; a fraude continua sendo pega pelo servidor.
+   - **Transição:** serviços já criados mantêm o código de 4 dígitos. Para esses, o app não confere offline e o servidor confere na sincronização. Os novos nascem com 5 dígitos nos três caminhos de criação (único, lote otimizado e lote REST), no e-mail ao cliente e no painel.
+   - **Ponto a fechar no plano da Parte 2:** o servidor não tem como provar que a ação foi mesmo offline. Um motorista online poderia se declarar offline para passar com código errado. Duas consequências: o "aceita e marca" vale como um bypass auditado, e, nas empresas com bypass desligado (`allowCodeBypass: false`, bloqueio duro), é preciso decidir se a conferência offline é permitida ou se a parada com código exige rede.
+2. **Ação offline recusada pelo servidor** porque a central mexeu na rota (forçar parada, reatribuir, cancelar, replanejar): descartar, avisar o motorista, abrir ticket para a central? **Aberta.**
 
 Conteúdo previsto:
 - Leitura da rota do dia, paradas, motivos e formulários guardados no aparelho.
