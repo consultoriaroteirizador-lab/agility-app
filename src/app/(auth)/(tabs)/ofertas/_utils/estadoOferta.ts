@@ -1,5 +1,6 @@
 import { segundosAteExpirar } from '@/domain/agility/offer/offerExpiry';
 import { RoutingStatus } from '@/domain/agility/routing/dto/types';
+import { OFERTA_INDISPONIVEL } from '@/services/offer/acceptOfferError';
 
 /** A tela aceita só o que o backend aceitaria: em divulgação e dentro do prazo. */
 export function ofertaAceitavel(
@@ -21,7 +22,8 @@ export function motivoDeOfertaEncerrada(
         // oferta seguisse válida.
         return segundosAteExpirar(routing.offerExpiresAt, agora) === 0 ? 'Esta oferta expirou.' : null;
     }
-    if (routing.status === RoutingStatus.PENDING_ASSIGNMENT) return 'Esta oferta expirou.';
+    // Saiu do ar por prazo vencido ou interrompida pelo operador: o status não diz qual.
+    if (routing.status === RoutingStatus.PENDING_ASSIGNMENT) return OFERTA_INDISPONIVEL;
     if (routing.status === RoutingStatus.CANCELLED) return 'Esta oferta foi cancelada.';
     if (
         routing.status === RoutingStatus.ASSIGNED

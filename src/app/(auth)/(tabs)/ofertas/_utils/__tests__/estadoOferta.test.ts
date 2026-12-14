@@ -13,7 +13,9 @@ it('só BROADCASTING dentro do prazo é aceitável', () => {
 
 it('explica por que a oferta não pode mais ser aceita', () => {
     expect(motivoDeOfertaEncerrada({ status: RoutingStatus.ASSIGNED }, agora)).toBe('Esta oferta já foi aceita.');
-    expect(motivoDeOfertaEncerrada({ status: RoutingStatus.PENDING_ASSIGNMENT }, agora)).toBe('Esta oferta expirou.');
+    // PENDING_ASSIGNMENT vem do prazo vencido OU do operador interrompendo: o texto não pode
+    // afirmar "expirou" (nit do QA no item 7, junto do toast "não está mais disponível").
+    expect(motivoDeOfertaEncerrada({ status: RoutingStatus.PENDING_ASSIGNMENT }, agora)).toBe('Esta oferta não está mais disponível.');
     expect(motivoDeOfertaEncerrada({ status: RoutingStatus.CANCELLED }, agora)).toBe('Esta oferta foi cancelada.');
     expect(motivoDeOfertaEncerrada({ status: RoutingStatus.BROADCASTING }, agora)).toBeNull();
 });
