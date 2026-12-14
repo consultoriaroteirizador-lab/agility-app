@@ -20,6 +20,7 @@ import { useToastService } from '@/services/Toast/useToast';
 import { measure } from '@/theme';
 
 import { TransferOrderList } from '../../_components/TransferOrderList';
+import { useCompartimentoDe } from '../../_hooks';
 import {
   buildDevolucaoList,
   formatNotasLabel,
@@ -32,7 +33,6 @@ import {
   resolveTemEtapaPropriaAntesDoAtendimento,
   textoConcluirRota,
 } from '../../_utils';
-import { useCompartimentoDe } from '../../_hooks';
 
 import { ServiceLinesList, StopActions, StopTabs } from './_components';
 import { Map } from './_components/shared/Map';

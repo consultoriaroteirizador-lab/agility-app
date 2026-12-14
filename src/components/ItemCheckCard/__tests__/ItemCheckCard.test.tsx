@@ -3,13 +3,15 @@
  * `statusConfig` obriga o rótulo no `tsc`; este teste pina o texto.
  */
 import React from 'react';
+import { Text as RNText } from 'react-native';
 
 import { ThemeProvider } from '@shopify/restyle';
-import { Text as RNText } from 'react-native';
 import TestRenderer, { act } from 'react-test-renderer';
 
 import type { ServiceLine } from '@/domain/agility/service/dto/response/service-line.response';
 import { theme } from '@/theme';
+
+import { ItemCheckCard } from '../ItemCheckCard';
 
 jest.mock('react-native-webview', () => ({ WebView: () => null }));
 jest.mock('@react-native-async-storage/async-storage', () =>
@@ -22,8 +24,6 @@ jest.mock('react-native-background-geolocation', () => ({
 }));
 jest.mock('@/components/Icon/LocalIcon', () => ({ LocalIcon: () => null }));
 jest.mock('@expo/vector-icons', () => ({ Ionicons: () => null }));
-
-import { ItemCheckCard } from '../ItemCheckCard';
 
 const linha = (over: Partial<ServiceLine>): ServiceLine =>
     ({ id: 'l', material: 'MODEM A', quantity: 1, status: 'CHECKED', createdAt: '', updatedAt: '', ...over }) as ServiceLine;

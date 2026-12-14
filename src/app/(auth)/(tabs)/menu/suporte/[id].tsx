@@ -58,8 +58,8 @@ import { measure } from '@/theme';
 
 import { EncerrarAtendimentoPrompt } from './_components/EncerrarAtendimentoPrompt';
 import { textoAtendimentoEncerrado } from './_utils/atendimentoEncerrado';
-import { chatParaEnviar } from './_utils/chatParaEnviar';
 import { resolveChatBodyState } from './_utils/chatBodyState';
+import { chatParaEnviar } from './_utils/chatParaEnviar';
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
