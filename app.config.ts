@@ -35,6 +35,10 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   android: {
     package: 'br.com.agility.agilityapp',
     versionCode: 1,
+    // Liga o FCM ao build: sem esta chave, getExpoPushTokenAsync falha no Android, o
+    // registro do aparelho (POST /notifications/push-token) nunca sai e nenhum push chega.
+    // O arquivo é do projeto Firebase agility-router-app, pacote br.com.agility.agilityapp.
+    googleServicesFile: './google-services.json',
     // O Auto Backup do Android sobe o diretório do app para o Google Drive do
     // usuário. O que está no SecureStore continua ilegível (a chave do Keystore
     // não é copiada), mas o SDK de Background Geolocation persiste o JWT + refresh
