@@ -6,9 +6,12 @@ import { router } from 'expo-router';
 import { Box, ScreenBase, Text, TouchableOpacityBox } from '@/components';
 import { ButtonBack } from '@/components/Button/ButtonBack';
 import { formatAddressStreetNumber } from '@/domain/agility/address/dto';
+import { ServiceStatus } from '@/domain/agility/service/dto/types';
 import { measure } from '@/theme';
 
 import { useParada } from '../../_context/ParadaContext';
+
+import { ReabrirParada } from './ReabrirParada';
 
 /**
  * Tela read-only de uma parada já FINALIZADA (COMPLETED/FAILED/CANCELED).
@@ -18,9 +21,10 @@ import { useParada } from '../../_context/ParadaContext';
  * acesso via notificação SERVICE_COMPLETED ou pela aba "Concluído").
  */
 export function EtapaConcluida() {
-    const { service, effectiveAddress } = useParada();
+    const { service, serviceId, effectiveAddress } = useParada();
 
     const isSucesso = service?.isCompleted === true;
+    const isInsucesso = service?.isFailed === true || service?.status === ServiceStatus.FAILED;
     const nomeCliente = service?.fantasyName || service?.responsible || 'Cliente';
     const completedAt = service?.completedAt ? new Date(service.completedAt) : null;
 
@@ -167,6 +171,8 @@ export function EtapaConcluida() {
                         )}
                     </Box>
                 )}
+
+                <ReabrirParada serviceId={serviceId} routingId={service?.routingId} failed={isInsucesso} />
 
                 <Text preset="text13" color="gray400" textAlign="center" marginTop="y16">
                     Esta parada já foi finalizada (somente leitura).
