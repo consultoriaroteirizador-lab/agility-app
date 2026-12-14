@@ -61,6 +61,27 @@ A leitura offline vem do cache do React Query persistido em `expo-sqlite/kv-stor
 - [ ] **Step 4:** testes do módulo, `tsc` e specs de arquitetura verdes.
 - [ ] **Step 5: Commit** `feat(codigo): código de confirmação com dígito verificador Damm e opção de conferência offline`.
 
+### Task 1b: Código vai ao cliente quando a rota é atribuída (agility-services)
+
+Decidido em 14/12: com `allowOfflineCheck` ligado, o cliente recebe o código antes do "A caminho", porque o "A caminho" offline só chega ao back na sincronização.
+
+**Files:**
+- Modify: `src/routing/service/routing-notification.service.ts` (novo `emitRouteAssigned`; chamado onde hoje se chama `logRoutingPublished` com motorista definido e `logRoutingAccepted`), `src/email-notification/listeners/email-notification.listener.ts`, `src/email-notification/service/email-notification.service.ts` (novo `sendConfirmationCodesForRouting`, reaproveitando o template e os campos `pickupCode`/`deliveryCode` do `sendServiceStartedEmail` ~210-265)
+- Test: specs do listener e do serviço de e-mail
+
+**Interfaces:**
+- Produces: evento `route.assigned` (`RouteAssignedEvent { companyId, routingId, driverId }`), `sendConfirmationCodesForRouting(companyId, routingId): Promise<void>`; coluna `services.confirmation_code_sent_at` (timestamp, nula).
+
+- [ ] **Step 1: Testes que falham**
+  - Empresa com `allowOfflineCheck: true`, rota atribuída com 3 pedidos (2 com código, 1 sem): sai 1 e-mail por pedido com código, e `confirmation_code_sent_at` é preenchido nos 2.
+  - Empresa com `allowOfflineCheck: false`: nenhum e-mail novo; o `service.started` segue como hoje.
+  - Rota reatribuída a outro motorista: não reenvia para pedido com `confirmation_code_sent_at` preenchido.
+  - `service.started` de pedido com `confirmation_code_sent_at` preenchido manda o e-mail de "a caminho" **sem** repetir o código.
+- [ ] **Step 2:** os testes falham.
+- [ ] **Step 3: Implementar.** Migration da coluna, com o número conferido na `development` recém-buscada (outras sessões criam migrations em paralelo).
+- [ ] **Step 4:** testes do módulo, `tsc` e specs de arquitetura verdes.
+- [ ] **Step 5: Commit** `feat(codigo): envia o código ao cliente na atribuição da rota quando a conferência offline está ligada`.
+
 ### Task 2: Damm no app (agility-app)
 
 **Files:**
@@ -337,19 +358,15 @@ A leitura offline vem do cache do React Query persistido em `expo-sqlite/kv-stor
 Uma sessão, subagent-driven:
 
 1. **Pré-requisito:** Parte 1 mergeada e no dev.
-2. **Back:** Task 1 → PR. Tasks 4 a 6 → PR (empilhada na da Task 1 se ela ainda não tiver mergeado). Merge e deploy no dev.
+2. **Back:** Tasks 1 e 1b → PR. Tasks 4 a 6 → PR contra `development`, aberta depois do merge da primeira (nunca empilhada). Merge e deploy no dev.
 3. **Painel:** Task 3 e Task 14 → PR, depois do back no dev.
 4. **App:** Task 2 → PR. Tasks 7 a 12 → PR.
 5. **Build nova do dev client** e Task 13 no aparelho.
 6. **Prod:** back → painel → app. O app novo nunca vai antes do back, porque `/driver-sync/actions` não existe antes.
 
-## Ponto aberto (decidir antes da Task 4)
+## Decisão: código ao cliente com "A caminho" offline (14/12)
 
-**O e-mail com o código ao cliente sai no `service.started`** (`email-notification.listener.ts:61`), ou seja, quando o motorista toca "A caminho". Se esse toque for offline, o evento só acontece na sincronização: o cliente pode não ter o código quando o motorista chegar, e a parada cai no bypass. Opções:
-- (a) mandar o e-mail com o código também quando a rota é atribuída ou publicada para o motorista;
-- (b) manter como está e aceitar o bypass nesses casos.
-
-A recomendação é (a), só para as empresas com `allowOfflineCheck` ligado.
+O e-mail com o código sai no `service.started` (`email-notification.listener.ts:61`), quando o motorista toca "A caminho". Offline, esse evento só acontece na sincronização. Decidido: nas empresas com `allowOfflineCheck` ligado, o código também vai ao cliente quando a rota é atribuída ao motorista (Task 1b). Nas outras, nada muda.
 
 ## Fora do escopo (registrado)
 
