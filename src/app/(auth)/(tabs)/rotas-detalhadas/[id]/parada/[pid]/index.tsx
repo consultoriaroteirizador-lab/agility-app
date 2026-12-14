@@ -4,14 +4,13 @@ import { Linking } from 'react-native';
 import { useQueryClient } from '@tanstack/react-query';
 import { useLocalSearchParams, usePathname, useRouter } from 'expo-router';
 
-import { mensagemDaApi } from '@/api/apiErrorMessage';
 import { ActivityIndicator, Box, Button, Text, TouchableOpacityBox, LocalIcon, ScreenBase, NavigationPopup, ServiceFlowTheme } from '@/components';
 import { ButtonBack } from '@/components/Button/ButtonBack';
 import Modal from '@/components/Modal/Modal';
 import { formatAddress } from '@/domain/agility/address/dto/response/address.response';
 import { useFindOneAddress } from '@/domain/agility/address/useCase';
 import { useGetMe } from '@/domain/agility/driver/useCase';
-import { useCompleteRouting, usePendingReturns, useReopenStop } from '@/domain/agility/routing/useCase';
+import { useCompleteRouting, usePendingReturns } from '@/domain/agility/routing/useCase';
 import { ServiceType } from '@/domain/agility/service/dto/types';
 import { linesTitle, serviceLines } from '@/domain/agility/service/serviceLines';
 import { useFindOneService, useFindServicesByRoutingId, useStartAttendance } from '@/domain/agility/service/useCase';
@@ -307,19 +306,6 @@ function StopDetailContent() {
   const [showFailureModal, setShowFailureModal] = useState(false);
   const [navModalVisible, setNavModalVisible] = useState(false);
   const [showConcluirRotaModal, setShowConcluirRotaModal] = useState(false);
-
-  // F6 item 22: o motorista reabre a parada com insucesso; ela volta pendente no fim da rota.
-  const [showReabrirModal, setShowReabrirModal] = useState(false);
-  const { reopenStop, isLoading: isReopening } = useReopenStop({
-    onSuccess: () => {
-      setShowReabrirModal(false);
-      showToast({ message: 'Parada reaberta. Ela está agora no fim da rota.', type: 'success' });
-    },
-    onError: (error: unknown) => {
-      setShowReabrirModal(false);
-      showToast({ message: mensagemDaApi(error, 'Não foi possível reabrir a parada'), type: 'error' });
-    },
-  });
 
   // `hasArrivedAtLocation` = está EM ATENDIMENTO (chegou no cliente). Derivado do
   // backend (IN_ATTENDANCE) — não há estado local. "Estou aqui" → start-attendance.
@@ -632,8 +618,6 @@ function StopDetailContent() {
         onServiceCompleted={handleServiceCompleted}
         onServiceNotCompleted={handleServiceNotCompleted}
         onCompleteRouting={handleCompleteRouting}
-        onReopen={() => setShowReabrirModal(true)}
-        isReopening={isReopening}
       />
     </Box>
   );
@@ -763,18 +747,6 @@ function StopDetailContent() {
         visible={navModalVisible}
         onClose={() => setNavModalVisible(false)}
         destination={navigationDestination}
-      />
-
-      {/* Reabrir parada (F6 item 22) */}
-      <Modal
-        isVisible={showReabrirModal}
-        preset="action"
-        title="Reabrir parada"
-        text="A parada volta pendente no fim da rota. Você só pode reabrir uma vez. O motivo do insucesso fica registrado."
-        buttonActionTitle={isReopening ? 'Reabrindo...' : 'Reabrir'}
-        buttonCloseTitle="Cancelar"
-        onPress={() => reopenStop({ routingId: routeId, serviceId })}
-        onClose={() => setShowReabrirModal(false)}
       />
 
       {/* Concluir Rota Modal */}

@@ -1,0 +1,79 @@
+import React from 'react';
+
+import { ThemeProvider } from '@shopify/restyle';
+import TestRenderer, { act } from 'react-test-renderer';
+
+import { theme } from '@/theme';
+
+jest.mock('react-native-webview', () => ({ WebView: () => null }));
+jest.mock('@react-native-async-storage/async-storage', () =>
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
+);
+jest.mock('react-native-background-geolocation', () => ({
+    __esModule: true,
+    default: { ready: jest.fn(), onLocation: jest.fn(), removeListeners: jest.fn() },
+}));
+jest.mock('@/components/Icon/LocalIcon', () => ({ LocalIcon: () => null }));
+jest.mock('@expo/vector-icons', () => ({ Ionicons: () => null }));
+
+const mockReopen = jest.fn();
+let mockRoutingStatus: string | undefined = 'IN_PROGRESS';
+jest.mock('@/domain/agility/routing/useCase', () => ({
+    useFindOneRouting: () => ({ routing: mockRoutingStatus ? { status: mockRoutingStatus } : null }),
+    useReopenStop: () => ({ reopenStop: mockReopen, isLoading: false }),
+}));
+jest.mock('@/services/Toast/useToast', () => ({ useToastService: () => ({ showToast: jest.fn() }) }));
+jest.mock('@/components/Modal/Modal', () => ({
+    __esModule: true,
+    default: (p: { isVisible: boolean; onPress: () => void }) => {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        const { Text } = require('react-native');
+        return p.isVisible ? <Text testID="modal-reabrir" onPress={p.onPress}>modal</Text> : null;
+    },
+}));
+
+import { ReabrirParada } from '../ReabrirParada';
+
+function render(props: Partial<React.ComponentProps<typeof ReabrirParada>> = {}) {
+    let tree!: TestRenderer.ReactTestRenderer;
+    act(() => {
+        tree = TestRenderer.create(
+            <ThemeProvider theme={theme}>
+                <ReabrirParada serviceId="s1" routingId="r1" failed {...props} />
+            </ThemeProvider>,
+        );
+    });
+    return tree;
+}
+
+const botao = (tree: TestRenderer.ReactTestRenderer) =>
+    tree.root.findAll((n) => typeof n.props.title === 'string' && n.props.title === 'Reabrir parada' && !!n.props.onPress).slice(0, 1);
+
+describe('ReabrirParada (F6 item 22, tela da parada finalizada)', () => {
+    beforeEach(() => {
+        mockReopen.mockReset();
+        mockRoutingStatus = 'IN_PROGRESS';
+    });
+
+    it('parada com insucesso em rota em andamento: o botão abre a confirmação e reabre', () => {
+        const tree = render();
+        expect(botao(tree)).toHaveLength(1);
+        act(() => botao(tree)[0].props.onPress());
+        act(() => tree.root.findByProps({ testID: 'modal-reabrir' }).props.onPress());
+        expect(mockReopen).toHaveBeenCalledWith({ routingId: 'r1', serviceId: 's1' });
+    });
+
+    it('rota que não está em andamento: sem botão', () => {
+        mockRoutingStatus = 'COMPLETED';
+        expect(botao(render())).toHaveLength(0);
+    });
+
+    it('parada concluída com sucesso: sem botão', () => {
+        expect(botao(render({ failed: false }))).toHaveLength(0);
+    });
+
+    it('sem rota: sem botão', () => {
+        expect(botao(render({ routingId: null }))).toHaveLength(0);
+    });
+});

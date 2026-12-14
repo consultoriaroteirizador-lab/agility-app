@@ -23,8 +23,6 @@ export interface StopStatus {
     isInAttendance: boolean;
     isCompleted: boolean;
     isCanceled: boolean;
-    /** Insucesso registrado (FAILED): a parada pode ser reaberta no fim da rota (F6, item 22). */
-    isFailed: boolean;
     canStartService: boolean;
     isNextStop: boolean;
     hasOtherServiceInProgress: boolean;
@@ -65,9 +63,6 @@ export interface StopActionsProps extends StopStatus {
     onServiceCompleted: () => void;
     onServiceNotCompleted: () => void;
     onCompleteRouting?: () => void;
-    /** Reabre a parada com insucesso no fim da rota. Ausente = sem o botão. */
-    onReopen?: () => void;
-    isReopening?: boolean;
 }
 
 export interface NavigationModalProps {
