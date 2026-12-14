@@ -213,7 +213,7 @@ Uma sessão, subagent-driven, nesta ordem:
 
 ## Parte 2 (próximo plano): execução da rota offline
 
-Não planejado em detalhe. Das duas decisões de produto, a primeira foi tomada; a segunda continua aberta.
+Não planejado em detalhe. As duas decisões de produto foram tomadas em 14/12/2026.
 
 1. **Código de retirada e entrega sem rede — DECIDIDO em 14/12/2026: conferência no envio + dígito verificador.**
    - O aparelho **nunca** recebe o código, nem hash, nem cifrado. Com 4 dígitos (10.000 combinações), qualquer material de conferência no aparelho é quebrado por força bruta em minutos, e iria para todos os motoristas em todas as paradas. Isso desfaria a regra "o motorista nunca recebe o código".
@@ -225,7 +225,27 @@ Não planejado em detalhe. Das duas decisões de produto, a primeira foi tomada;
      - **Ligada:** offline, o motorista digita e o servidor confere depois ("aceita e marca"). A empresa assume o risco: o servidor não tem como provar que a ação foi mesmo offline, então funciona como um bypass auditado.
      - **Desligada:** a parada com código exige rede. Sem sinal, o app bloqueia a conclusão com a mensagem "Esta parada exige conexão para conferir o código." Se `allowCodeBypass` estiver ligado, o motorista ainda pode seguir pelo bypass com motivo, que vai para a fila como hoje vai direto.
      - O padrão desligado mantém o comportamento atual para quem já usa código: nenhuma empresa passa a aceitar conferência posterior sem escolher.
-2. **Ação offline recusada pelo servidor** porque a central mexeu na rota (forçar parada, reatribuir, cancelar, replanejar): descartar, avisar o motorista, abrir ticket para a central? **Aberta.**
+2. **Conflito entre ação offline e mudança da central — DECIDIDO em 14/12/2026: junção automática quando dá, o operador escolhe quando não dá (estilo merge do Git), sem descartar nada e com tudo auditado.**
+   - **Unidade de conflito:** a situação da parada (`status` do Service). Mudanças em campos diferentes não conflitam.
+   - **Três regras:**
+     1. *Partes diferentes* → junção automática (ex.: o operador corrigiu o endereço e o motorista entregou).
+     2. *Fato físico × plano* → o fato do motorista vence sozinho, a central é avisada e o motorista que perdeu a parada também. Fato não se desfaz.
+     3. *Fato × fato*, ou *fato × decisão comercial* → conflito pendente; **o operador escolhe** qual versão vale.
+   - **Casos de referência:**
+
+     | Motorista, offline | Operador, no mesmo intervalo | Resultado |
+     |---|---|---|
+     | Entregou | Mudou endereço ou janela | Junção automática |
+     | Entregou | Reatribuiu ou moveu de rota | A entrega vale; remove da rota do outro; avisa os dois |
+     | Insucesso | Reagendou para outro dia | Junção: o insucesso fica registrado e o reagendamento é mantido |
+     | Entregou | Cancelou o pedido | **Operador escolhe:** manter a entrega (o cancelamento vira tratamento, ex.: devolução) ou manter o cancelamento (a entrega fica contestada) |
+     | Insucesso | Finalizou como entregue pela central | **Operador escolhe** qual fato vale |
+
+   - **Nada é descartado:** a ação do motorista é guardada inteira (payload, fotos, assinatura, GPS, hora do evento) num registro de conflito até a decisão. Enquanto isso, a parada aparece como "conflito pendente" no monitoramento.
+   - **Rastreabilidade:** as duas versões, quem decidiu, quando e o motivo. Reaproveitar a auditoria de overrides do operador (a mesma do `CODE_BYPASS`), com um kind novo para a resolução de conflito.
+   - **Efeitos só depois da decisão:** webhook ao ERP, e-mail ao cliente, frete do motorista e indicadores (SLA, atraso) só disparam quando o conflito é resolvido, sempre com a **hora real do evento**, não a da decisão.
+   - **O motorista é avisado do resultado** (notificação), para não achar que a ação sumiu.
+   - **Interface:** uma lista simples "Conflitos para resolver" no painel, com as duas versões lado a lado e os botões de escolha. Os conflitos devem ser raros: exigem sinal perdido e a central mexendo na mesma parada no mesmo intervalo.
 
 Conteúdo previsto:
 - Leitura da rota do dia, paradas, motivos e formulários guardados no aparelho.
