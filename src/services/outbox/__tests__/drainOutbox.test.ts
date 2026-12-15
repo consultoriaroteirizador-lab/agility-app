@@ -43,6 +43,48 @@ describe('drainOutbox', () => {
     expect(r.stoppedOnNetwork).toBe(true)
   })
 
+  it.each([401, 408, 429])('%i mantém o item PENDING, conta a tentativa e para a drenagem', async status => {
+    const store = createMemoryOutboxStore()
+    await seed(store, ['1', '2'])
+    handler.mockRejectedValueOnce({ response: { status }, error: { message: 'Unauthorized' } })
+    const r = await drainOutbox('t:a', store)
+    expect(handler).toHaveBeenCalledTimes(1)
+    expect(await store.list('t:a')).toEqual([
+      expect.objectContaining({ id: '1', status: 'PENDING', attempts: 1 }),
+      expect.objectContaining({ id: '2', status: 'PENDING', attempts: 0 }),
+    ])
+    expect(r).toEqual({ sent: 0, failed: 0, stoppedOnNetwork: true })
+  })
+
+  it('erro depois que o dono deixou de ser o atual não marca FAILED nem conta tentativa', async () => {
+    const store = createMemoryOutboxStore()
+    await seed(store, ['1', '2'])
+    let current = true
+    handler.mockImplementationOnce(async () => {
+      current = false
+      throw { response: { status: 400 }, error: { message: 'Token inválido.' } }
+    })
+    const r = await drainOutbox('t:a', store, { isCurrent: () => current })
+    expect(handler).toHaveBeenCalledTimes(1)
+    expect(await store.list('t:a')).toEqual([
+      expect.objectContaining({ id: '1', status: 'PENDING', attempts: 0, lastError: null }),
+      expect.objectContaining({ id: '2', status: 'PENDING', attempts: 0 }),
+    ])
+    expect(r).toEqual({ sent: 0, failed: 0, stoppedOnNetwork: false })
+  })
+
+  it('erro de rede depois que o dono deixou de ser o atual também não toca o item', async () => {
+    const store = createMemoryOutboxStore()
+    await seed(store, ['1'])
+    let current = true
+    handler.mockImplementationOnce(async () => {
+      current = false
+      throw { error: { code: 'AU-000' } }
+    })
+    await drainOutbox('t:a', store, { isCurrent: () => current })
+    expect(await store.list('t:a')).toEqual([expect.objectContaining({ id: '1', status: 'PENDING', attempts: 0 })])
+  })
+
   it('4xx marca FAILED e segue para o próximo', async () => {
     const store = createMemoryOutboxStore()
     await seed(store, ['1', '2'])

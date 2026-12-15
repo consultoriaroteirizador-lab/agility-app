@@ -14,6 +14,18 @@ export interface DrainResult {
 
 const handlers = new Map<OutboxKind, OutboxHandler>()
 
+/**
+ * Status que não dizem nada sobre o item: 401 (token vencido; o interceptor rejeita com o 401 original quando o
+ * refresh falha por rede ou é recusado), 408 (servidor desistiu de esperar) e 429 (excesso de pedidos).
+ */
+const STATUS_DE_ESPERA = [401, 408, 429]
+
+/** Vale tentar de novo depois: sem rede, 5xx, ou um dos status de espera. Uma recusa de verdade marca FAILED. */
+function tentarDeNovo(error: unknown): boolean {
+  const status = (error as { response?: { status?: unknown } } | undefined)?.response?.status
+  return erroTransitorio(error) || (typeof status === 'number' && STATUS_DE_ESPERA.includes(status))
+}
+
 export function registerOutboxHandler(kind: OutboxKind, handler: OutboxHandler): void {
   handlers.set(kind, handler)
 }
@@ -37,7 +49,10 @@ async function run(owner: string, store: OutboxStore, isCurrent: () => boolean):
     try {
       await handler(item)
     } catch (e) {
-      if (erroTransitorio(e)) {
+      // O dono saiu (ou trocou) durante o envio: o erro pode ser efeito da saída (token apagado → 401), não do
+      // item. Não conta tentativa nem marca FAILED; o item segue PENDING para o dono drenar no próximo login.
+      if (!isCurrent()) break
+      if (tentarDeNovo(e)) {
         await store.bumpAttempt(item.id, mensagemDaApi(e, 'Sem conexão.'))
         result.stoppedOnNetwork = true
         break
@@ -46,6 +61,8 @@ async function run(owner: string, store: OutboxStore, isCurrent: () => boolean):
       result.failed++
       continue
     }
+    // Sucesso conta mesmo se o dono saiu durante o envio: o servidor já tem o lançamento, e a linha é apagada
+    // pelo id (do próprio item), sem tocar em nada do dono novo. Deixá-la só reenviaria no próximo login.
     await store.markSent(item.id)
     await deleteOutboxFiles(item.id).catch(() => undefined)
     result.sent++
