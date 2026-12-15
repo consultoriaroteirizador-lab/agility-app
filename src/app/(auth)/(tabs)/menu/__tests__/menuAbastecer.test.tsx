@@ -27,20 +27,31 @@ jest.mock('expo-router', () => ({ useRouter: () => mockRouter, router: mockRoute
 // O que o menu desenha além da lista (foto, digital, modal de saída) não entra neste teste.
 jest.mock('@/components/ProfilePhotoPicker', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/components/BiometricToggle', () => ({ BiometricToggle: () => null }));
-jest.mock('@/components/Modal/Modal', () => ({ __esModule: true, default: () => null }));
+jest.mock('@/components/Modal/Modal', () => ({
+    __esModule: true,
+    default: ({ isVisible, children }: { isVisible: boolean; children: React.ReactNode }) => (isVisible ? children : null),
+}));
 jest.mock('../_components/BiometricPasswordPrompt', () => ({ BiometricPasswordPrompt: () => null }));
 jest.mock('../_hooks/useBiometricActivation', () => ({ useBiometricActivation: () => ({}) }));
 
 const mockCtx = jest.fn();
 jest.mock('@/domain/agility/fuelEntry', () => ({ useFuelEntryContext: () => mockCtx() }));
+const mockRemove = jest.fn();
 jest.mock('@/services', () => ({
-    useAuthCredentialsService: () => ({ userAuth: { fullname: 'Ana' }, removeCredentials: jest.fn(), userCredentialsCurrent: null }),
+    useAuthCredentialsService: () => ({ userAuth: { fullname: 'Ana' }, removeCredentials: mockRemove, userCredentialsCurrent: null }),
 }));
+const mockOutbox = jest.fn();
+jest.mock('@/services/outbox', () => ({ useOutboxItems: () => mockOutbox() }));
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const MenuScreen = require('../index').default;
 
-function labels() {
+beforeEach(() => {
+    jest.clearAllMocks();
+    mockOutbox.mockReturnValue([]);
+});
+
+function render() {
     let tree!: TestRenderer.ReactTestRenderer;
     act(() => {
         tree = TestRenderer.create(
@@ -49,8 +60,11 @@ function labels() {
             </ThemeProvider>,
         );
     });
-    return tree.root.findAll((n) => typeof n.props.children === 'string').map((n) => n.props.children as string);
+    return tree;
 }
+const textsOf = (tree: TestRenderer.ReactTestRenderer) =>
+    tree.root.findAll((n) => typeof n.props.children === 'string').map((n) => n.props.children as string);
+const labels = () => textsOf(render());
 
 it('com veículo associado: "Abastecer" aparece', () => {
     mockCtx.mockReturnValue({ context: { plate: 'ABC1D23', rechargeOnly: false }, isLoading: false, isError: false });
@@ -64,4 +78,30 @@ it.each([
 ])('%s: "Abastecer" não aparece', (_n, ret) => {
     mockCtx.mockReturnValue(ret);
     expect(labels()).not.toContain('Abastecer');
+});
+
+describe('Sair com lançamentos na fila', () => {
+    const ctx = { context: { plate: 'ABC1D23', rechargeOnly: false }, isLoading: false, isError: false };
+
+    function abrirSair() {
+        mockCtx.mockReturnValue(ctx);
+        const tree = render();
+        const sair = tree.root.find((n) => n.props.onPress && n.props.children?.props?.children === 'Sair');
+        act(() => sair.props.onPress());
+        return tree;
+    }
+
+    it('com pendência (PENDING ou FAILED), o aviso conta os lançamentos e a saída não apaga a fila', () => {
+        mockOutbox.mockReturnValue([{ status: 'PENDING' }, { status: 'FAILED' }]);
+        const t = textsOf(abrirSair());
+        expect(t).toContain('Há 2 abastecimento(s) ainda não enviado(s). Eles serão enviados quando você entrar de novo com esta conta.');
+        expect(mockRemove).not.toHaveBeenCalled();
+    });
+
+    it('sem pendência, a confirmação de sempre, sem aviso', () => {
+        mockOutbox.mockReturnValue([]);
+        const t = textsOf(abrirSair());
+        expect(t).toContain('Deseja realmente sair?');
+        expect(t.filter((x) => x.startsWith('Há '))).toEqual([]);
+    });
 });
