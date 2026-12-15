@@ -28,10 +28,12 @@ jest.mock('expo-router', () => ({ useRouter: () => mockRouter, router: mockRoute
 const mockOutboxItems = jest.fn();
 const mockDiscard = jest.fn();
 const mockDeleteFiles = jest.fn();
+const mockRequestDrain = jest.fn();
 jest.mock('@/services/outbox', () => ({
     useOutboxItems: () => mockOutboxItems(),
     getOutboxStore: () => ({ discard: mockDiscard }),
     deleteOutboxFiles: (id: string) => mockDeleteFiles(id),
+    requestOutboxDrain: () => mockRequestDrain(),
 }));
 
 const mockShowToast = jest.fn();
@@ -259,5 +261,15 @@ describe('pendências da fila', () => {
         const t = textos();
         expect(t).not.toContain('Aguardando envio');
         expect(t).toContain('08/10/2026 14:30');
+    });
+
+    it('puxar para atualizar também tenta enviar a fila', () => {
+        mockList.mockReturnValue({ ...base, items: [linha] });
+        mockOutboxItems.mockReturnValue([fila()]);
+        const tree = render();
+        const refresh = tree.root.find((n) => typeof n.props.onRefresh === 'function');
+        act(() => refresh.props.onRefresh());
+        expect(mockRequestDrain).toHaveBeenCalledTimes(1);
+        expect(base.refetch).toHaveBeenCalledTimes(1);
     });
 });

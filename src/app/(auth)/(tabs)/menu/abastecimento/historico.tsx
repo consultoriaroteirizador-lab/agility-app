@@ -17,7 +17,7 @@ import {
     type FuelEntry,
     type PendingFuelEntry,
 } from '@/domain/agility/fuelEntry';
-import { useOutboxItems } from '@/services/outbox';
+import { requestOutboxDrain, useOutboxItems } from '@/services/outbox';
 import { useToastService } from '@/services/Toast/useToast';
 import { measure } from '@/theme';
 import { formatCurrency } from '@/utils/formatCurrency';
@@ -108,6 +108,11 @@ export default function MeusAbastecimentosScreen() {
     const titulo = <Text preset="textTitleScreen">Meus abastecimentos</Text>;
     // Primeiro o que ainda não chegou ao servidor; a lista do servidor segue igual logo abaixo.
     const pendentesNoTopo = pendentes.length > 0 ? <Box>{pendentes.map((p) => <LinhaPendente key={p.id} item={p} />)}</Box> : null;
+    // Puxar para atualizar também tenta mandar o que está na fila: é o gesto de quem acha que algo ficou para trás.
+    const atualizar = () => {
+        requestOutboxDrain();
+        refetch();
+    };
 
     if (isLoading) {
         return (
@@ -147,7 +152,7 @@ export default function MeusAbastecimentosScreen() {
                 ListHeaderComponent={pendentesNoTopo}
                 onEndReached={loadMore}
                 onEndReachedThreshold={0.4}
-                refreshControl={<RefreshControl refreshing={isRefreshing} onRefresh={refetch} />}
+                refreshControl={<RefreshControl refreshing={isRefreshing} onRefresh={atualizar} />}
                 ListEmptyComponent={
                     pendentes.length > 0 ? null : (
                         <Box py="y40" alignItems="center">

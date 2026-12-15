@@ -7,7 +7,7 @@ import { useAuthCredentialsService } from '@/services/authCredentials/useAuthCre
 
 import { drainOutbox } from './drainOutbox'
 import { getOutboxStore } from './getOutboxStore'
-import { subscribeOutbox } from './outboxEvents'
+import { subscribeOutbox, subscribeOutboxDrainRequests } from './outboxEvents'
 import { outboxOwner } from './outboxOwner'
 import type { OutboxItem, OutboxKind } from './outboxTypes'
 
@@ -17,7 +17,10 @@ export function useOutboxOwner(): string | null {
   return outboxOwner(authCredentials?.tenantId, userAuth?.id)
 }
 
-/** Drena a fila no login/boot, quando a conexão volta e quando o app volta ao primeiro plano. */
+/**
+ * Drena a fila no login/boot, quando a conexão volta, quando o app volta ao primeiro plano e a cada
+ * `requestOutboxDrain` (depois de enfileirar: no timeout a rede não muda de estado e nada mais dispararia).
+ */
 export function useOutboxSync(): void {
   const owner = useOutboxOwner()
 
@@ -28,6 +31,8 @@ export function useOutboxSync(): void {
       drainOutbox(owner, undefined, { isCurrent: () => current }).catch(() => undefined)
     }
     drain()
+
+    const unsubscribeRequests = subscribeOutboxDrainRequests(drain)
 
     const appState = AppState.addEventListener('change', state => {
       if (state === 'active') drain()
@@ -45,6 +50,7 @@ export function useOutboxSync(): void {
 
     return () => {
       current = false
+      unsubscribeRequests()
       appState.remove()
       network?.remove()
     }

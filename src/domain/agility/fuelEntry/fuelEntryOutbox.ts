@@ -1,7 +1,7 @@
 import type { QueryClient } from '@tanstack/react-query';
 
 import { KEY_FUEL_ENTRIES } from '@/domain/queryKeys';
-import { deleteOutboxFiles, getOutboxStore, persistOutboxFiles, registerOutboxHandler } from '@/services/outbox';
+import { deleteOutboxFiles, getOutboxStore, persistOutboxFiles, registerOutboxHandler, requestOutboxDrain } from '@/services/outbox';
 import type { OutboxItem } from '@/services/outbox';
 
 import { fuelEntryAPI, type FuelEntrySendInput } from './fuelEntryAPI';
@@ -27,6 +27,8 @@ export async function enqueueFuelEntry(input: FuelEntrySendInput, owner: string)
         await deleteOutboxFiles(input.idempotencyKey).catch(() => undefined);
         throw e;
     }
+    // No timeout a rede não muda de estado: sem este pedido o lançamento esperaria o app ir e voltar do fundo.
+    requestOutboxDrain();
 }
 
 function toSendInput(item: OutboxItem): FuelEntrySendInput {

@@ -9,11 +9,13 @@ const mockEnqueue = jest.fn();
 const mockPersist = jest.fn();
 const mockDeleteFiles = jest.fn();
 const mockRegister = jest.fn();
+const mockRequestDrain = jest.fn();
 jest.mock('@/services/outbox', () => ({
     getOutboxStore: () => ({ enqueue: (...a: unknown[]) => mockEnqueue(...a) }),
     persistOutboxFiles: (...a: unknown[]) => mockPersist(...a),
     deleteOutboxFiles: (...a: unknown[]) => mockDeleteFiles(...a),
     registerOutboxHandler: (...a: unknown[]) => mockRegister(...a),
+    requestOutboxDrain: () => mockRequestDrain(),
 }));
 const mockSend = jest.fn();
 jest.mock('../fuelEntryAPI', () => ({ fuelEntryAPI: { send: (...a: unknown[]) => mockSend(...a) } }));
@@ -47,16 +49,26 @@ describe('enqueueFuelEntry', () => {
         });
     });
 
+    it('enfileirado: pede uma drenagem, depois de guardar', async () => {
+        mockEnqueue.mockImplementation(async () => {
+            expect(mockRequestDrain).not.toHaveBeenCalled();
+        });
+        await enqueueFuelEntry(INPUT, 't:u');
+        expect(mockRequestDrain).toHaveBeenCalledTimes(1);
+    });
+
     it('falha ao persistir: rejeita e não enfileira', async () => {
         mockPersist.mockRejectedValue(new Error('disco cheio'));
         await expect(enqueueFuelEntry(INPUT, 't:u')).rejects.toThrow('disco cheio');
         expect(mockEnqueue).not.toHaveBeenCalled();
+        expect(mockRequestDrain).not.toHaveBeenCalled();
     });
 
     it('falha ao enfileirar: rejeita e apaga as cópias', async () => {
         mockEnqueue.mockRejectedValue(new Error('sqlite'));
         await expect(enqueueFuelEntry(INPUT, 't:u')).rejects.toThrow('sqlite');
         expect(mockDeleteFiles).toHaveBeenCalledWith('key-1');
+        expect(mockRequestDrain).not.toHaveBeenCalled();
     });
 });
 
