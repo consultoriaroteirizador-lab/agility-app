@@ -211,6 +211,70 @@ Uma sessão, subagent-driven, nesta ordem:
    - Ver também no painel (Abastecimentos) a data correta e a rota do dia vinculada.
 6. **Prod:** back antes do app.
 
+## Resultado da execução (14–15/12/2026)
+
+Executado subagent-driven numa sessão. Cada task teve revisão própria, e a branch das Tasks 3–6 passou por uma revisão final com uma rodada de correção e re-revisão.
+
+| Task | Entrega |
+|---|---|
+| 1. Sessão sem rede | app #112 (mergeada) |
+| 2. `filledAt` no back | agility-services #1222 (mergeada; no dev) |
+| 3–6. Fila, drenagem, abastecimento offline, pendências | app #114 (mergeada) |
+
+**Keycloak (Task 1, passo 5):** o infra-config não sobrescreve nenhuma env de sessão, então valem os padrões. No realm, o SSO idle é de 86400 s (1 dia) e o máximo é de 30 dias; no cliente mobile, o idle é de 7 dias. Na prática, o motorista aguenta cerca de 1 dia sem rede. Isso foi conferido só no repositório, não no ConfigMap do cluster.
+
+**Achados que a revisão final corrigiu na #114:**
+- `Object.hasOwn` quebraria o histórico no aparelho, porque o Hermes do RN 0.81 não tem esse método. Entrou uma regra de lint que proíbe o uso.
+- Um 401 durante a drenagem marcava o lançamento como recusado para sempre. Era uma falha na junção das Tasks 1 e 4: o interceptor devolve 401 quando o refresh falha.
+- Faltava drenar logo depois de enfileirar e ao puxar o histórico.
+- O aviso de saída prometia enviar lançamentos que o servidor já tinha recusado.
+- O texto da recusa podia sair técnico.
+- Uma foto copiada pela metade ficava órfã no disco.
+- As pendências sumiam enquanto o histórico carregava.
+- Uma linha corrompida no SQLite travava a fila.
+
+### Ainda falta (depende do Daniel)
+- Build nova do dev client (os módulos nativos `expo-sqlite` e `expo-network` exigem) e a conferência no aparelho da seção "Execução", item 5.
+- Prod: o back (#1222) vai antes do app.
+
+### Decisões tomadas na execução
+- A Task 5 registra o handler do abastecimento num hook próprio (`useFuelEntryOutboxHandler`), montado antes do `useOutboxSync` no layout, em vez de dentro do `useOutboxSync`. Assim a fila não sabe nada de abastecimento.
+- As Tasks 3–6 rodaram num worktree com `node_modules` próprio (yarn), não com junction, porque o `expo install` escreveria no `node_modules` do checkout principal.
+- Os passos de aparelho (Task 3, passo 5, e Execução, item 5) ficaram para depois da build nova. Sem aparelho na sessão, um defeito nativo do SQLite só aparece lá.
+- As Tasks 1 e 2 foram feitas em paralelo, porque estão em repositórios diferentes.
+- As Tasks 3–6 começaram a partir da `main` de antes da #112, sem empilhar a PR. Elas não tocam nos arquivos da Task 1, e a `main` foi mergeada na branch antes da revisão final.
+- O hook de pre-commit barrava qualquer commit por erros de ordem de import já existentes em 8 arquivos. Foi aplicado `expo lint --fix` só nesses imports, num commit separado (`38b9c8f`), sem `--no-verify`.
+- Na Task 6, "sem pendência, sai direto como hoje" foi lido como manter o modal "Deseja realmente sair?", que já existia.
+- Na drenagem (revisão final, item 2): se o motorista sai da conta durante um envio, um erro deixa o lançamento intacto, inclusive um 400, e ele é reclassificado no próximo login. Um sucesso tira o lançamento da fila.
+- O aviso de saída conta só os PENDING na frase "serão enviados". Os recusados ganham uma frase própria.
+
+### Backlog
+- **Troca de motorista durante um upload da fila:** o interceptor de 401 pode refazer o envio do anterior com o token do novo. A janela é estreita (logout e login durante um upload). A correção é marcar as requisições da drenagem para o interceptor não refazer, ou abortá-las na troca.
+- **Lançamento enfileirado durante uma drenagem em curso:** reaproveita a drenagem que listou a fila antes dele, então espera o próximo gatilho. Não perde nada, só atrasa. A correção é uma flag de nova drenagem ou listar a fila de novo ao fim.
+- Teste da store SQLite com mock do `expo-sqlite` (abertura única do banco, mapeamento da linha). Hoje a persistência só é provada no aparelho.
+- A store SQLite notifica mudança sem checar `changes > 0`, diferente da store em memória.
+- A store em memória (web) compartilha as referências de `payload` e `files`.
+- Faltam testes de URI de foto sem extensão ou com `?query`.
+- O `try/catch` do `addNetworkStateListener` engole o erro sem aviso em `__DEV__`.
+- O `useOutboxItems` engole o erro do `list` sem tentar de novo.
+- Uma falha em `markSent` ou `bumpAttempt` rejeita a drenagem inteira. É seguro pela idempotência, mas não tem teste.
+- O teste "sem handler" usa `undefined as never`.
+- O `(auth)/_layout.tsx` não tem teste de render que pegue a remoção do `useOutboxSync()`.
+- O `DrainResult` não diz que a drenagem foi cancelada.
+- O barrel `fuelEntry/index.ts` exporta `*` do `fuelEntryAPI` e expõe o objeto; um export só de tipo bastaria.
+- O `useOutboxOwner` mora em `useOutboxSync.ts`, então o domínio depende do barrel do outbox. Os mocks do Jest escondem um import estático errado.
+- Testes que faltam no abastecimento:
+  - o teste de falha ao enfileirar não confere o texto da mensagem;
+  - um 2º toque não tem teste de gerar `filledAt` novo.
+- O `enviar()` tem `try/catch` aninhado; dá para extrair um `tentarFila`.
+- O estilo de `fuelContextStorage.ts` (indentação e ponto e vírgula) difere do resto.
+- O teste do menu não aperta "Sair" no modal (deveria conferir `removeCredentials` chamado uma vez).
+- Falta teste da tela de erro da 1ª página do histórico com pendências.
+- O `LinhaPendente` duplica o layout de `Linha`.
+- O botão Descartar não fica visualmente desabilitado durante o descarte.
+- Task 1: o `bootOffline.test` não confere que o `updateToken` recebe o token antigo.
+- Task 2: `filledAt: ''` vale como ausente, mas não tem teste.
+
 ## Parte 2: execução da rota offline
 
 Plano detalhado: `project-docs/superpowers/plans/2026-12-14-offline-parte2-execucao-da-rota.md`. As duas decisões de produto foram tomadas em 14/12/2026, e o detalhe delas está abaixo.
