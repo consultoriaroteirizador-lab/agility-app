@@ -11,6 +11,7 @@ import { UserAuth, UserCredentials } from "@/services/userAuthInfo/UserAuthInfoT
 import { EnhancedError } from "@/utils/errors";
 
 import { authCredentialsStorage } from "../authCredentialsStorage";
+import { refreshRecusado } from "../refreshFailure";
 import { AuthCredentialsState } from "../useAuthCredentialsService";
 import { userCredentialsStorage } from "../userCredentialsStorage";
 
@@ -202,8 +203,18 @@ export function AuthCredentialsProvider({ children }: PropsWithChildren) {
                         return;
                     } catch (refreshError) {
                         if (__DEV__) console.log('[Auth] Refresh falhou no boot:', refreshError);
+                        if (!refreshRecusado(refreshError)) {
+                            // Sem rede (ou servidor fora): a sessão não foi recusada.
+                            // Mantém as credenciais em memória e segue; o próximo 401
+                            // com rede dispara o refresh pelo interceptor.
+                            setAuthCredentials(credentials);
+                            authService.updateToken(credentials.accessToken, credentials.tenantId);
+                            return;
+                        }
+                        // removeCredentials já leva ao login; sair aqui evita um
+                        // segundo goLoginScreen pelo catch externo.
                         await removeCredentials();
-                        throw new Error('Refresh token falhou, redirecionando para login.');
+                        return;
                     }
                 } else {
                     if (__DEV__) console.log('[Auth] Refresh token também expirado ou indisponível');
@@ -375,6 +386,12 @@ export function AuthCredentialsProvider({ children }: PropsWithChildren) {
                         newAuthCredentials = await refreshPromise;
                     } catch (refreshError: any) {
                         refreshTokenPromiseRef.current = null;
+                        if (!refreshRecusado(refreshError)) {
+                            // Sem rede: a sessão continua válida. Rejeita o erro
+                            // original sem deslogar; a próxima chamada tenta de novo.
+                            if (__DEV__) console.log('[Auth Interceptor] Refresh falhou sem rede, sessão mantida');
+                            return Promise.reject(responseError);
+                        }
                         if (__DEV__) console.log('[Auth Interceptor] Refresh falhou, redirecionando para login:', refreshError?.message || refreshError);
                         isRedirectingRef.current = true;
                         await removeCredentials();
