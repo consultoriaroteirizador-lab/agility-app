@@ -1,0 +1,131 @@
+import { erroTransitorio, mensagemDaApi } from '@/api/apiErrorMessage'
+
+import { getOutboxStore } from './getOutboxStore'
+import { deleteOutboxFiles } from './outboxFiles'
+import type { OutboxItem, OutboxKind, OutboxStore } from './outboxTypes'
+
+export type OutboxHandler = (item: OutboxItem) => Promise<void>
+
+export interface DrainResult {
+  sent: number
+  failed: number
+  stoppedOnNetwork: boolean
+}
+
+const handlers = new Map<OutboxKind, OutboxHandler>()
+
+/**
+ * Status que não dizem nada sobre o item: 401 (token vencido; o interceptor rejeita com o 401 original quando o
+ * refresh falha por rede ou é recusado), 408 (servidor desistiu de esperar) e 429 (excesso de pedidos).
+ */
+const STATUS_DE_ESPERA = [401, 408, 429]
+
+/** Vale tentar de novo depois: sem rede, 5xx, ou um dos status de espera. Uma recusa de verdade marca FAILED. */
+function tentarDeNovo(error: unknown): boolean {
+  const status = (error as { response?: { status?: unknown } } | undefined)?.response?.status
+  return erroTransitorio(error) || (typeof status === 'number' && STATUS_DE_ESPERA.includes(status))
+}
+
+export interface OutboxHandlerOptions {
+  /**
+   * Texto para o motorista quando o servidor recusa o item de vez (ex.: a frase de cada campo de um 400 do DTO,
+   * como o formulário mostra). Sem isto, a mensagem da API.
+   */
+  failureMessage?: (error: unknown) => string
+}
+
+const failureMessages = new Map<OutboxKind, (error: unknown) => string>()
+
+export function registerOutboxHandler(kind: OutboxKind, handler: OutboxHandler, options: OutboxHandlerOptions = {}): void {
+  handlers.set(kind, handler)
+  if (options.failureMessage) failureMessages.set(kind, options.failureMessage)
+  else failureMessages.delete(kind)
+}
+
+const SEM_ENVIO = 'Não foi possível enviar.'
+
+/** Veio do servidor (ou do adapter da API): tem status HTTP ou o `error` que o interceptor monta. */
+function erroDaApi(error: unknown): boolean {
+  const e = error as { response?: { status?: unknown }; error?: unknown } | null | undefined
+  return typeof e?.response?.status === 'number' || (typeof e?.error === 'object' && e.error !== null)
+}
+
+/**
+ * O texto do FAILED, que o motorista lê no histórico. Erro de fora da API (bug ao montar o envio, arquivo sumido)
+ * traria texto técnico, então vira a frase genérica; recusa do servidor usa o texto do tipo, se houver.
+ */
+function textoDaRecusa(kind: OutboxKind, error: unknown): string {
+  if (!erroDaApi(error)) return SEM_ENVIO
+  const doTipo = failureMessages.get(kind)
+  if (!doTipo) return mensagemDaApi(error, SEM_ENVIO)
+  try {
+    return doTipo(error) || SEM_ENVIO
+  } catch {
+    return SEM_ENVIO
+  }
+}
+
+// Uma drenagem por dono: dois donos nunca disputam o mesmo item, e a segunda chamada
+// do mesmo dono reaproveita a promise em curso em vez de reenviar o que já está no ar.
+const inFlight = new Map<string, { promise: Promise<DrainResult>; isCurrent: () => boolean }>()
+
+async function run(owner: string, store: OutboxStore, isCurrent: () => boolean): Promise<DrainResult> {
+  const result: DrainResult = { sent: 0, failed: 0, stoppedOnNetwork: false }
+  const items = await store.list(owner)
+
+  for (const item of items) {
+    // O handler usa o axios compartilhado (token atual): se o dono mudou, não enviar item do anterior.
+    if (!isCurrent()) break
+    if (item.status !== 'PENDING') continue
+    const handler = handlers.get(item.kind)
+    // Sem handler o item não é descartado nem marcado: continua PENDING até alguém registrar.
+    if (!handler) continue
+
+    try {
+      await handler(item)
+    } catch (e) {
+      // O dono saiu (ou trocou) durante o envio: o erro pode ser efeito da saída (token apagado → 401), não do
+      // item. Não conta tentativa nem marca FAILED; o item segue PENDING para o dono drenar no próximo login.
+      if (!isCurrent()) break
+      if (tentarDeNovo(e)) {
+        await store.bumpAttempt(item.id, mensagemDaApi(e, 'Sem conexão.'))
+        result.stoppedOnNetwork = true
+        break
+      }
+      await store.markFailed(item.id, textoDaRecusa(item.kind, e))
+      result.failed++
+      continue
+    }
+    // Sucesso conta mesmo se o dono saiu durante o envio: o servidor já tem o lançamento, e a linha é apagada
+    // pelo id (do próprio item), sem tocar em nada do dono novo. Deixá-la só reenviaria no próximo login.
+    await store.markSent(item.id)
+    await deleteOutboxFiles(item.id).catch(() => undefined)
+    result.sent++
+  }
+  return result
+}
+
+export interface DrainOptions {
+  /** Consultado antes de cada envio; false interrompe a drenagem sem tocar nos itens restantes. */
+  isCurrent?: () => boolean
+}
+
+export function drainOutbox(
+  owner: string,
+  store: OutboxStore = getOutboxStore(),
+  opts: DrainOptions = {},
+): Promise<DrainResult> {
+  const isCurrent = opts.isCurrent ?? (() => true)
+  const running = inFlight.get(owner)
+  // Drenagem em curso e ainda válida: compartilha. Se já foi cancelada (logout/unmount), ela vai parar
+  // sozinha após o envio em voo; a nova encadeia depois dela para nunca haver dois envios do mesmo dono ao mesmo tempo.
+  if (running && running.isCurrent()) return running.promise
+  const previous = running?.promise.catch(() => undefined) ?? Promise.resolve()
+  const promise: Promise<DrainResult> = previous
+    .then(() => run(owner, store, isCurrent))
+    .finally(() => {
+      if (inFlight.get(owner)?.promise === promise) inFlight.delete(owner)
+    })
+  inFlight.set(owner, { promise, isCurrent })
+  return promise
+}

@@ -121,6 +121,8 @@ export function buildFuelEntryFormData(
     odometerPhoto: { uri: string; name: string; type: string },
     idempotencyKey: string,
     coords?: { latitude: number; longitude: number },
+    /** Instante do toque em Enviar (ISO): o lançamento guardado na fila entra com o horário real, não o da drenagem. */
+    filledAt?: string,
 ): FormData {
     const fd = new FormData();
     fd.append('fuelType', p.fuelType);
@@ -138,6 +140,7 @@ export function buildFuelEntryFormData(
     fd.append('paidBy', p.paidBy);
     if (p.stationName) fd.append('stationName', p.stationName);
     fd.append('idempotencyKey', idempotencyKey);
+    if (filledAt) fd.append('filledAt', filledAt);
     // @ts-expect-error: o FormData do React Native aceita { uri, name, type } como arquivo
     fd.append('receipt', receipt);
     // @ts-expect-error: idem

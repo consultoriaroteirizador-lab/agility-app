@@ -25,9 +25,24 @@ jest.mock('@expo/vector-icons', () => ({ Ionicons: () => null }));
 const mockRouter = { push: jest.fn(), back: jest.fn(), replace: jest.fn() };
 jest.mock('expo-router', () => ({ useRouter: () => mockRouter, router: mockRouter }));
 
+const mockOutboxItems = jest.fn();
+const mockDiscard = jest.fn();
+const mockDeleteFiles = jest.fn();
+const mockRequestDrain = jest.fn();
+jest.mock('@/services/outbox', () => ({
+    useOutboxItems: () => mockOutboxItems(),
+    getOutboxStore: () => ({ discard: mockDiscard }),
+    deleteOutboxFiles: (id: string) => mockDeleteFiles(id),
+    requestOutboxDrain: () => mockRequestDrain(),
+}));
+
+const mockShowToast = jest.fn();
+jest.mock('@/services/Toast/useToast', () => ({ useToastService: () => ({ showToast: mockShowToast }) }));
+
 const mockList = jest.fn();
 jest.mock('@/domain/agility/fuelEntry', () => ({
     ...jest.requireActual('@/domain/agility/fuelEntry/fuelEntryDisplay'),
+    ...jest.requireActual('@/domain/agility/fuelEntry/fuelEntryPending'),
     useInfiniteMyFuelEntries: () => mockList(),
 }));
 
@@ -59,6 +74,23 @@ const linha = {
     voidReason: null,
     reimbursement: null,
 };
+
+beforeEach(() => {
+    jest.clearAllMocks();
+    mockOutboxItems.mockReturnValue([]);
+});
+
+function render() {
+    let tree!: TestRenderer.ReactTestRenderer;
+    act(() => {
+        tree = TestRenderer.create(
+            <ThemeProvider theme={theme}>
+                <HistoricoScreen />
+            </ThemeProvider>,
+        );
+    });
+    return tree;
+}
 
 function textos() {
     let tree!: TestRenderer.ReactTestRenderer;
@@ -107,4 +139,146 @@ it('mostra a situação do reembolso quando existe, e nada quando é nulo', () =
     expect(textos()).toContain('Reembolso aguardando aprovação');
     mockList.mockReturnValue({ ...base, items: [{ ...linha, odometerInconsistent: false }] });
     expect(textos().filter((x) => x.startsWith('Reembolso'))).toEqual([]);
+});
+
+const fila = (over: object = {}) => ({
+    id: 'k1',
+    kind: 'FUEL_ENTRY',
+    owner: 't:u',
+    payload: { payload: { fuelType: 'DIESEL', liters: 30, totalValue: 180 }, idempotencyKey: 'k1', filledAt: '2026-10-09T12:00:00.000Z' },
+    files: ['file:///a.jpg', 'file:///b.jpg'],
+    status: 'PENDING',
+    attempts: 0,
+    lastError: null,
+    createdAt: 1,
+    ...over,
+});
+
+describe('pendências da fila', () => {
+    it('PENDING aparece no topo, acima da lista do servidor, com litros e valor', () => {
+        mockList.mockReturnValue({ ...base, items: [linha] });
+        mockOutboxItems.mockReturnValue([fila()]);
+        const t = textos();
+        expect(t).toContain('Aguardando envio');
+        expect(t).toContain('Diesel · 30 L');
+        expect(t).toContain(formatCurrency(180, true));
+        expect(t.indexOf('Aguardando envio')).toBeLessThan(t.indexOf('08/10/2026 14:30'));
+        expect(t).not.toContain('Descartar');
+    });
+
+    it('com a fila cheia e o servidor vazio, não diz "nenhum abastecimento"', () => {
+        mockList.mockReturnValue({ ...base, items: [] });
+        mockOutboxItems.mockReturnValue([fila()]);
+        expect(textos()).not.toContain('Nenhum abastecimento registrado ainda.');
+    });
+
+    it('FAILED mostra o motivo e Descartar remove a linha e as fotos', async () => {
+        mockList.mockReturnValue({ ...base, items: [linha] });
+        mockOutboxItems.mockReturnValue([fila({ status: 'FAILED', lastError: 'Odômetro inválido' })]);
+        const tree = render();
+        const t = tree.root.findAll((n) => typeof n.props.children === 'string').map((n) => n.props.children as string);
+        expect(t).toContain('Não enviado: Odômetro inválido');
+        expect(t).toContain('Descartar');
+        expect(t).not.toContain('Aguardando envio');
+        await act(async () => {
+            tree.root.findByProps({ testID: 'descartar-k1' }).props.onPress();
+        });
+        expect(mockDiscard).toHaveBeenCalledWith('k1');
+        expect(mockDeleteFiles).toHaveBeenCalledWith('k1');
+    });
+
+    it('payload nulo ou de formato antigo não derruba a tela: linha sem detalhes, com Descartar', async () => {
+        mockList.mockReturnValue({ ...base, items: [linha] });
+        mockOutboxItems.mockReturnValue([fila({ id: 'n1', payload: null }), fila({ id: 'o1', payload: { foo: 1 } })]);
+        const tree = render();
+        const t = tree.root.findAll((n) => typeof n.props.children === 'string').map((n) => n.props.children as string);
+        expect(new Set(t).has('Lançamento sem detalhes')).toBe(true);
+        expect(tree.root.findAllByProps({ testID: 'descartar-n1' }).length).toBeGreaterThan(0);
+        expect(tree.root.findAllByProps({ testID: 'descartar-o1' }).length).toBeGreaterThan(0);
+        expect(t).toContain('08/10/2026 14:30');
+        await act(async () => {
+            tree.root.findByProps({ testID: 'descartar-n1' }).props.onPress();
+        });
+        expect(mockDiscard).toHaveBeenCalledWith('n1');
+        expect(mockDeleteFiles).toHaveBeenCalledWith('n1');
+    });
+
+    it('combustível desconhecido não vira "undefined"', () => {
+        mockList.mockReturnValue({ ...base, items: [] });
+        mockOutboxItems.mockReturnValue([fila({ payload: { payload: { fuelType: 'HIDROGENIO', liters: 1, totalValue: 2 }, filledAt: '2026-10-09T12:00:00.000Z' } })]);
+        const t = textos();
+        expect(t.some((x) => x.includes('undefined'))).toBe(false);
+        expect(t).toContain('Lançamento sem detalhes');
+    });
+
+    it('falha ao apagar a linha da fila avisa o motorista e permite tentar de novo', async () => {
+        mockList.mockReturnValue({ ...base, items: [] });
+        mockOutboxItems.mockReturnValue([fila({ status: 'FAILED', lastError: 'x' })]);
+        mockDiscard.mockRejectedValueOnce(new Error('sqlite'));
+        const tree = render();
+        await act(async () => {
+            tree.root.findByProps({ testID: 'descartar-k1' }).props.onPress();
+        });
+        expect(mockShowToast).toHaveBeenCalledWith({ message: 'Não foi possível descartar. Tente de novo.', type: 'error' });
+        expect(mockDeleteFiles).not.toHaveBeenCalled();
+        await act(async () => {
+            tree.root.findByProps({ testID: 'descartar-k1' }).props.onPress();
+        });
+        expect(mockDeleteFiles).toHaveBeenCalledWith('k1');
+    });
+
+    it('falha ao apagar as fotos, depois de a linha sair, não vira erro para o motorista', async () => {
+        mockList.mockReturnValue({ ...base, items: [] });
+        mockOutboxItems.mockReturnValue([fila({ status: 'FAILED', lastError: 'x' })]);
+        mockDeleteFiles.mockRejectedValueOnce(new Error('fs'));
+        const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+        const tree = render();
+        await act(async () => {
+            tree.root.findByProps({ testID: 'descartar-k1' }).props.onPress();
+        });
+        warn.mockRestore();
+        expect(mockDiscard).toHaveBeenCalledWith('k1');
+        expect(mockShowToast).not.toHaveBeenCalled();
+    });
+
+    it('segundo toque com o descarte em andamento é ignorado', async () => {
+        mockList.mockReturnValue({ ...base, items: [] });
+        mockOutboxItems.mockReturnValue([fila({ status: 'FAILED', lastError: 'x' })]);
+        let release!: () => void;
+        mockDiscard.mockReturnValueOnce(new Promise<void>((r) => (release = r)));
+        const tree = render();
+        const press = tree.root.findByProps({ testID: 'descartar-k1' }).props.onPress;
+        await act(async () => {
+            press();
+            press();
+        });
+        expect(mockDiscard).toHaveBeenCalledTimes(1);
+        await act(async () => release());
+    });
+
+    it('sem fila, a tela é a de antes', () => {
+        mockList.mockReturnValue({ ...base, items: [linha] });
+        const t = textos();
+        expect(t).not.toContain('Aguardando envio');
+        expect(t).toContain('08/10/2026 14:30');
+    });
+
+    it('carregando a primeira página: as pendências já aparecem', () => {
+        mockList.mockReturnValue({ ...base, items: [], isLoading: true });
+        mockOutboxItems.mockReturnValue([fila(), fila({ id: 'k2', status: 'FAILED', lastError: 'Odômetro inválido' })]);
+        const t = textos();
+        expect(t).toContain('Aguardando envio');
+        expect(t).toContain('Não enviado: Odômetro inválido');
+        expect(t).toContain('Diesel · 30 L');
+    });
+
+    it('puxar para atualizar também tenta enviar a fila', () => {
+        mockList.mockReturnValue({ ...base, items: [linha] });
+        mockOutboxItems.mockReturnValue([fila()]);
+        const tree = render();
+        const refresh = tree.root.find((n) => typeof n.props.onRefresh === 'function');
+        act(() => refresh.props.onRefresh());
+        expect(mockRequestDrain).toHaveBeenCalledTimes(1);
+        expect(base.refetch).toHaveBeenCalledTimes(1);
+    });
 });

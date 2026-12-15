@@ -40,6 +40,15 @@ module.exports = {
           'warn',
           { vars: 'all', varsIgnorePattern: '^_', args: 'after-used', argsIgnorePattern: '^_' },
         ],
+        'no-restricted-properties': [
+          'error',
+          {
+            object: 'Object',
+            property: 'hasOwn',
+            message:
+              'O Hermes do app (RN 0.81) não tem Object.hasOwn: no aparelho isto quebra a tela, embora Jest, tsc e navegador passem. Use Object.prototype.hasOwnProperty.call(obj, chave).',
+          },
+        ],
       },
     },
   ],

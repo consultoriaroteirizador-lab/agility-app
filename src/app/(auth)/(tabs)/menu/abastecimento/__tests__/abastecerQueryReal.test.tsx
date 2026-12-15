@@ -35,10 +35,13 @@ jest.mock('@/services', () => ({
     useAuthCredentialsService: () => ({ authCredentials: { accessToken: 'token', tenantId: 'tenant' } }),
 }));
 
+// Sem dono não há espelho nem fila: este arquivo testa o contexto antigo em `data` quando a nova busca falha.
+jest.mock('@/services/outbox', () => ({ useOutboxOwner: () => null }));
+
 const mockGetContext = jest.fn();
 const mockCreate = jest.fn();
 jest.mock('@/domain/agility/fuelEntry/fuelEntryAPI', () => ({
-    fuelEntryAPI: { getContext: () => mockGetContext(), create: (...a: unknown[]) => mockCreate(...a), listMine: jest.fn() },
+    fuelEntryAPI: { getContext: () => mockGetContext(), send: (...a: unknown[]) => mockCreate(...a), listMine: jest.fn() },
 }));
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -91,9 +94,9 @@ const contextoAssentouEmErro = () => {
     return s?.status === 'error' && s.fetchStatus === 'idle';
 };
 
-it('sem internet no envio: a nova busca do contexto falha e o formulário preenchido continua na tela', async () => {
+it('envio recusado pelo servidor (5xx) e a nova busca do contexto sem rede: o formulário preenchido continua na tela', async () => {
     mockGetContext.mockResolvedValueOnce(CONTEXTO).mockRejectedValue(SEM_REDE);
-    mockCreate.mockRejectedValue(SEM_REDE);
+    mockCreate.mockRejectedValue({ success: false, error: { message: 'Erro interno', code: 'N/A' }, response: { status: 503 } });
     render();
     await ate(() => campo('Litros') !== undefined);
 

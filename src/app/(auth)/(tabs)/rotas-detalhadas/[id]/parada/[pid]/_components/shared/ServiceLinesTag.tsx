@@ -7,6 +7,7 @@ import { ServiceType } from '@/domain/agility/service/dto/types';
 import { linesTitle, serviceLines } from '@/domain/agility/service/serviceLines';
 
 import { useCompartimentoDe } from '../../../../_hooks/useCompartimentoDe';
+
 import { ServiceLinesModal } from './ServiceLinesModal';
 
 /**

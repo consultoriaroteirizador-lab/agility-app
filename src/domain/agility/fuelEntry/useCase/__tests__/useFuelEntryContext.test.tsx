@@ -5,6 +5,14 @@ import TestRenderer, { act } from 'react-test-renderer';
 
 import { useFuelEntryContext } from '../useFuelEntryContext';
 
+const mockOwner = jest.fn<string | null, []>(() => 't:u');
+jest.mock('@/services/outbox', () => ({ useOutboxOwner: () => mockOwner() }));
+const mockSave = jest.fn();
+const mockLoad = jest.fn();
+jest.mock('@/services/storage/fuelContextStorage', () => ({
+    saveFuelContextMirror: (...a: unknown[]) => mockSave(...a),
+    loadFuelContextMirror: (...a: unknown[]) => mockLoad(...a),
+}));
 jest.mock('../../fuelEntryAPI', () => ({ fuelEntryAPI: { getContext: jest.fn() } }));
 jest.mock('@/services', () => ({
     useAuthCredentialsService: () => ({ authCredentials: { accessToken: 'token', tenantId: 'tenant' } }),
@@ -24,6 +32,9 @@ let hook!: ReturnType<typeof useFuelEntryContext>;
 
 beforeEach(() => {
     fuelEntryAPI.getContext.mockReset();
+    mockSave.mockReset().mockResolvedValue(undefined);
+    mockLoad.mockReset().mockResolvedValue(null);
+    mockOwner.mockReturnValue('t:u');
     // retryDelay 0: o hook decide SE tenta de novo; o teste não espera o intervalo.
     queryClient = new QueryClient({ defaultOptions: { queries: { retryDelay: 0 } } });
 });
@@ -105,4 +116,38 @@ it('refetchIfFailed: com o contexto carregado, não busca de novo', async () => 
         });
     }
     expect(fuelEntryAPI.getContext).toHaveBeenCalledTimes(1);
+});
+
+it('sucesso: espelha o contexto para o dono', async () => {
+    fuelEntryAPI.getContext.mockResolvedValue(CONTEXTO);
+    render();
+    await ate(() => hook.context !== undefined);
+    expect(mockSave).toHaveBeenCalledWith('t:u', CONTEXTO);
+});
+
+it('sem rede e com espelho do dono: devolve o espelho, sem erro', async () => {
+    fuelEntryAPI.getContext.mockRejectedValue(SEM_REDE);
+    mockLoad.mockResolvedValue(CONTEXTO);
+    render();
+    await ate(() => hook.context !== undefined);
+    expect(mockLoad).toHaveBeenCalledWith('t:u');
+    expect(hook.context).toEqual(CONTEXTO);
+    expect(hook.isError).toBe(false);
+});
+
+it('sem rede e sem espelho: continua o erro de rede', async () => {
+    fuelEntryAPI.getContext.mockRejectedValue(SEM_REDE);
+    render();
+    await ate(() => hook.isError);
+    expect(hook.isError).toBe(true);
+    expect(hook.context).toBeUndefined();
+});
+
+it('422 não cai no espelho: é resposta definitiva do back', async () => {
+    fuelEntryAPI.getContext.mockRejectedValue(SEM_VEICULO);
+    mockLoad.mockResolvedValue(CONTEXTO);
+    render();
+    await ate(() => hook.isError);
+    expect(hook.isError).toBe(true);
+    expect(mockLoad).not.toHaveBeenCalled();
 });

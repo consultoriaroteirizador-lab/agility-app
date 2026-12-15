@@ -12,6 +12,7 @@ import {
   CalendarComponent,
   EventoCard,
 } from '@/components/jornada';
+import { useGetMe } from '@/domain/agility/driver/useCase';
 import type {
   DiaSemana,
   PeriodoTrabalho,
@@ -20,7 +21,6 @@ import type {
   JornadaTrabalho,
   UpdateJornadaRequest,
 } from '@/domain/agility/jornada/types';
-import { useGetMe } from '@/domain/agility/driver/useCase';
 import { parseWorkDaysFromBackend } from '@/domain/agility/jornada/types';
 import { useGetMyJourney, useUpdateMyJourney } from '@/domain/agility/jornada/useCase';
 import { KEY_JOURNEY } from '@/domain/queryKeys';

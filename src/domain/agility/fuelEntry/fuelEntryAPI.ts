@@ -1,9 +1,8 @@
 import { apiAgility } from '@/api/apiConfig';
 import type { PagedResponse } from '@/domain/hooks/pagination';
 
-import type { FuelEntry, FuelEntryContext, ReceiptPhoto } from './dto/types';
+import type { FuelEntry, FuelEntryContext } from './dto/types';
 import { buildFuelEntryFormData, type FuelEntryPayload } from './fuelEntryForm';
-import { compressReceipt } from './receiptPhoto';
 
 const BASE_URL = '/fuel-entries/me';
 
@@ -13,6 +12,17 @@ function unwrap<T>(body: any): T {
     return body as T;
 }
 
+/** Fotos já comprimidas (a tela comprime antes, para o que vai à fila ser o mesmo que iria ao back). */
+export interface FuelEntrySendInput {
+    payload: FuelEntryPayload;
+    receiptUri: string;
+    odometerUri: string;
+    idempotencyKey: string;
+    /** ISO do toque em Enviar; o back aceita até 7 dias atrás. */
+    filledAt: string;
+    coords?: { latitude: number; longitude: number };
+}
+
 export const fuelEntryAPI = {
     async getContext(): Promise<FuelEntryContext> {
         const response = await apiAgility.get(`${BASE_URL}/context`);
@@ -20,20 +30,14 @@ export const fuelEntryAPI = {
     },
 
     /** Um request só, com a nota e a foto do odômetro: o back grava as fotos apenas se o lançamento passar na validação. */
-    async create(
-        payload: FuelEntryPayload,
-        photo: ReceiptPhoto,
-        odometerPhoto: ReceiptPhoto,
-        idempotencyKey: string,
-        coords?: { latitude: number; longitude: number },
-    ): Promise<FuelEntry> {
-        const [uri, odometerUri] = await Promise.all([compressReceipt(photo), compressReceipt(odometerPhoto)]);
+    async send(input: FuelEntrySendInput): Promise<FuelEntry> {
         const formData = buildFuelEntryFormData(
-            payload,
-            { uri, name: `nota_${Date.now()}.jpg`, type: 'image/jpeg' },
-            { uri: odometerUri, name: `odometro_${Date.now()}.jpg`, type: 'image/jpeg' },
-            idempotencyKey,
-            coords,
+            input.payload,
+            { uri: input.receiptUri, name: `nota_${Date.now()}.jpg`, type: 'image/jpeg' },
+            { uri: input.odometerUri, name: `odometro_${Date.now()}.jpg`, type: 'image/jpeg' },
+            input.idempotencyKey,
+            input.coords,
+            input.filledAt,
         );
         const response = await apiAgility.post(BASE_URL, formData, { headers: { 'Content-Type': 'multipart/form-data' } });
         return unwrap<FuelEntry>(response.data);

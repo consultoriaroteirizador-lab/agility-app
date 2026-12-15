@@ -12,8 +12,8 @@ import { measure } from '@/theme';
 import { useParada } from '../../_context/ParadaContext';
 import { useStopActions } from '../../_hooks/useStopActions';
 import { Map } from '../shared/Map';
-import { ServiceLinesTag } from '../shared/ServiceLinesTag';
 import { PickupCodeCard } from '../shared/PickupCodeCard';
+import { ServiceLinesTag } from '../shared/ServiceLinesTag';
 
 import { TransferStepHeader } from './TransferStepHeader';
 

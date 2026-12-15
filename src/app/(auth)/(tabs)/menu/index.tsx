@@ -8,6 +8,7 @@ import Modal from '@/components/Modal/Modal';
 import ProfilePhotoPicker from '@/components/ProfilePhotoPicker';
 import { useFuelEntryContext } from '@/domain/agility/fuelEntry';
 import { useAuthCredentialsService } from '@/services';
+import { useOutboxItems } from '@/services/outbox';
 import { measure } from '@/theme';
 
 import { BiometricPasswordPrompt } from './_components/BiometricPasswordPrompt';
@@ -23,6 +24,11 @@ export default function MenuScreen() {
   const router = useRouter();
   const { userAuth, removeCredentials } = useAuthCredentialsService();
   const [popupSair, setPopupSair] = useState(false);
+  // Sair não apaga a fila (o dono dela volta a drenar no próximo login). Só os PENDING "serão enviados": um
+  // FAILED nunca é reenviado, então tem frase própria, apontando o histórico (onde se descarta).
+  const filaAbastecimento = useOutboxItems('FUEL_ENTRY');
+  const aguardandoEnvio = filaAbastecimento.filter((i) => i.status === 'PENDING').length;
+  const comErro = filaAbastecimento.filter((i) => i.status === 'FAILED').length;
   // "Abastecer" só com veículo associado (spec §6): o contexto dá 422 sem veículo, com veículo de
   // outra filial e com elétrico. Carregando ou com erro, o item não aparece.
   const { context: fuelContext, refetchIfFailed: refetchFuelContextIfFailed } = useFuelEntryContext();
@@ -234,7 +240,16 @@ export default function MenuScreen() {
             <Text preset="text18" fontWeightPreset='bold' color="colorTextPrimary" mb="y8">
               Deseja realmente sair?
             </Text>
-
+            {aguardandoEnvio > 0 && (
+              <Text preset="text13" color="colorTextSecondary" textAlign="center">
+                {`Há ${aguardandoEnvio} abastecimento(s) ainda não enviado(s). Eles serão enviados quando você entrar de novo com esta conta.`}
+              </Text>
+            )}
+            {comErro > 0 && (
+              <Text preset="text13" color="colorTextSecondary" textAlign="center" mt={aguardandoEnvio > 0 ? 't4' : undefined}>
+                {`Há ${comErro} abastecimento(s) não enviado(s) com erro; veja o histórico.`}
+              </Text>
+            )}
 
             <Box mt='t20' flexDirection="row" gap="x16" alignItems='center' justifyContent='center'>
               <Button

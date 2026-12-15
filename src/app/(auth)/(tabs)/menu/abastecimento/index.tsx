@@ -7,6 +7,7 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Crypto from 'expo-crypto';
 import { useRouter } from 'expo-router';
 
+import { erroDeRede } from '@/api/apiErrorMessage';
 import { ActivityIndicator, Box, BRLInput, Button, Input, ScreenBase, Text, TouchableOpacityBox } from '@/components';
 import { ButtonBack } from '@/components/Button/ButtonBack';
 import Modal from '@/components/Modal/Modal';
@@ -23,6 +24,7 @@ import {
     fuelContextErrorMessage,
     fuelEntryErrorMessage,
     entryDiffersFromPayload,
+    FUEL_QUEUED_TOAST,
     fuelEntrySuccessToast,
     isPricePerLiterPlausible,
     pricePerLiterCents,
@@ -30,15 +32,19 @@ import {
     pricePerLiterWarningText,
     REPLAYED_ENTRY_MESSAGE,
     TOTAL_VALUE_LABEL,
+    compressReceipt,
+    enqueueFuelEntry,
     useCreateFuelEntry,
     useFuelEntryContext,
     validateFuelForm,
+    type FuelEntrySendInput,
     type FuelFormState,
     type FuelPayer,
     type FuelType,
 } from '@/domain/agility/fuelEntry';
 import { useSubmitLock } from '@/hooks/useSubmitLock';
 import { getCurrentCoords } from '@/services/location/getCurrentCoords';
+import { useOutboxOwner } from '@/services/outbox';
 import { useToastService } from '@/services/Toast/useToast';
 import { measure } from '@/theme';
 
@@ -72,6 +78,7 @@ export default function AbastecerScreen() {
     const { showToast } = useToastService();
     const { context, isLoading, error, refetch } = useFuelEntryContext();
     const { createFuelEntry } = useCreateFuelEntry();
+    const owner = useOutboxOwner();
     const { run, isSubmitting } = useSubmitLock();
     const [campos, setCampos] = useState<Campos>(INICIAL);
     // Uma chave por tentativa de lançar: o segundo toque depois de um erro de rede a reenvia igual (o back
@@ -138,11 +145,17 @@ export default function AbastecerScreen() {
         const photo = campos.photo;
         const odometerPhoto = campos.odometerPhoto;
         await run(async () => {
+            // O instante do toque, uma vez: o envio direto, a fila e o replay pela mesma chave levam o mesmo horário.
+            const filledAt = new Date().toISOString();
+            let input: FuelEntrySendInput | undefined;
             try {
                 // F3 item 20: a posição vai junto quando o GPS responde (best-effort, nunca lança, desiste em 5 s).
                 const posicao = await getCurrentCoords();
                 const coords = posicao ? { latitude: posicao.latitude, longitude: posicao.longitude } : undefined;
-                const entry = await createFuelEntry({ payload, photo, odometerPhoto, idempotencyKey, coords });
+                // Comprime aqui: o que vai à fila é o mesmo arquivo que iria ao back, e não a foto original da câmera.
+                const [receiptUri, odometerUri] = await Promise.all([compressReceipt(photo), compressReceipt(odometerPhoto)]);
+                input = { payload, receiptUri, odometerUri, idempotencyKey, filledAt, coords };
+                const entry = await createFuelEntry(input);
                 setIdempotencyKey(Crypto.randomUUID());
                 // A mesma chave devolve o lançamento da tentativa anterior: se o motorista editou depois, avisa.
                 showToast(
@@ -151,6 +164,19 @@ export default function AbastecerScreen() {
                 // `replace`: voltar não reabre o formulário preenchido.
                 router.replace('/menu/abastecimento/historico');
             } catch (e) {
+                // Sem rede ou timeout: o lançamento vai para a fila com a mesma chave (se a request chegou ao back, o
+                // envio da fila é o replay dela). Se nem a fila guarda (disco cheio), cai no erro e o formulário fica.
+                if (input && owner && erroDeRede(e)) {
+                    try {
+                        await enqueueFuelEntry(input, owner);
+                        setIdempotencyKey(Crypto.randomUUID());
+                        showToast({ message: FUEL_QUEUED_TOAST, type: 'success' });
+                        router.replace('/menu/abastecimento/historico');
+                        return;
+                    } catch {
+                        // segue para o erro abaixo
+                    }
+                }
                 // O que foi digitado fica: a tela não sai daqui no erro.
                 showToast({ message: fuelEntryErrorMessage(e), type: 'error' });
             }

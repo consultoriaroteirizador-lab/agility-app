@@ -22,9 +22,10 @@ import { formGroupService } from '@/domain/agility/form-group/formGroupService';
 import { FormEntityType } from '@/domain/agility/form-group-answer/dto/create-form-group-answer.request';
 import { useCreateFormGroupAnswer } from '@/domain/agility/form-group-answer/useCase/useCreateFormGroupAnswer';
 import type { ServiceDraftData, ServiceResponse } from '@/domain/agility/service/dto';
+import type { ServiceLine } from '@/domain/agility/service/dto/response/service-line.response';
 import { PaymentMethodType, ServiceStatus, ServiceType } from '@/domain/agility/service/dto/types';
-import { serviceService } from '@/domain/agility/service/serviceService';
 import { hasPickupLines, serviceLines } from '@/domain/agility/service/serviceLines';
+import { serviceService } from '@/domain/agility/service/serviceService';
 import { uploadMultipleServicePhotos, uploadBase64Signature } from '@/domain/agility/service/serviceUploadUtils';
 import {
   useFindOneService,
@@ -39,13 +40,14 @@ import {
   saveParadaDraft,
   type ParadaDraft,
 } from '@/services/storage/paradaDraftStorage';
-import { parseBRLToCents } from '@/utils/parseCurrency';
 import { useToastService } from '@/services/Toast/useToast';
+import { parseBRLToCents } from '@/utils/parseCurrency';
 
 import { resolveParadaAtendidaElegivel, resolvePedidosDaParada } from '../../../_utils';
 import { useStopStatus } from '../_hooks/useStopStatus';
 import { resolveCompanyRules } from '../_utils/companyRules';
 import { deliveredFromDraftEtapa, descartarRascunhoDeOutraTentativa, etapaRestauradaDoRascunho, formAnsweredOnServer, serviceProntoParaHidratar } from '../_utils/draftResume';
+import { linesStateOf, runLineCheck, type LineCheckData, type LinesState } from '../_utils/lineCheckState';
 import {
   draftHasAnyValue,
   draftToPickupEvidence,
@@ -53,8 +55,6 @@ import {
   pickupEvidenceToDraft,
   recipientToDraft,
 } from '../_utils/paradaDraftMapping';
-import { linesStateOf, runLineCheck, type LineCheckData, type LinesState } from '../_utils/lineCheckState';
-import type { ServiceLine } from '@/domain/agility/service/dto/response/service-line.response';
 
 // Tipos
 // Era uma uniao fixa ('cliente' | 'porteiro' | ...); com as opcoes vindo da
