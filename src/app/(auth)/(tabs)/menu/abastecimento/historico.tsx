@@ -1,6 +1,6 @@
 // src/app/(auth)/(tabs)/menu/abastecimento/historico.tsx
 
-import React from 'react';
+import React, { useRef } from 'react';
 import { FlatList, RefreshControl } from 'react-native';
 
 import { ActivityIndicator, Box, ScreenBase, Text, TouchableOpacityBox } from '@/components';
@@ -18,6 +18,7 @@ import {
     type PendingFuelEntry,
 } from '@/domain/agility/fuelEntry';
 import { useOutboxItems } from '@/services/outbox';
+import { useToastService } from '@/services/Toast/useToast';
 import { measure } from '@/theme';
 import { formatCurrency } from '@/utils/formatCurrency';
 
@@ -52,28 +53,50 @@ function Linha({ item }: { item: FuelEntry }) {
 
 /** Lançamento que ainda está na fila do aparelho: esperando a rede, ou recusado pelo back (aí só resta descartar). */
 function LinhaPendente({ item }: { item: PendingFuelEntry }) {
+    const { showToast } = useToastService();
+    const descartando = useRef(false);
+    const { detail } = item;
+
+    async function descartar() {
+        if (descartando.current) return;
+        descartando.current = true;
+        try {
+            await discardPendingFuelEntry(item.id);
+        } catch {
+            showToast({ message: 'Não foi possível descartar. Tente de novo.', type: 'error' });
+        } finally {
+            descartando.current = false;
+        }
+    }
+
     return (
         <Box py="y12" borderBottomWidth={1} borderColor="gray200">
-            <Box flexDirection="row" justifyContent="space-between">
-                <Text fontWeightPreset="semibold">{formatFilledAt(item.filledAt)}</Text>
-                <Text fontWeightPreset="semibold">{formatCurrency(item.totalValue, true)}</Text>
-            </Box>
-            <Text mt="t4" color="colorTextSecondary">{`${FUEL_LABEL[item.fuelType]} · ${formatLiters(item.liters)}`}</Text>
-            {item.failed ? (
+            {detail ? (
                 <>
-                    <Text mt="t4" fontSize={measure.m12} color="colorTextWarning">
-                        {`Não enviado: ${item.lastError ?? 'erro desconhecido'}`}
-                    </Text>
-                    <TouchableOpacityBox testID={`descartar-${item.id}`} accessibilityRole="button" mt="t4" py="y8" alignSelf="flex-start" onPress={() => void discardPendingFuelEntry(item.id)}>
-                        <Text color="redError" fontWeightPreset="semibold">
-                            Descartar
-                        </Text>
-                    </TouchableOpacityBox>
+                    <Box flexDirection="row" justifyContent="space-between">
+                        <Text fontWeightPreset="semibold">{formatFilledAt(detail.filledAt)}</Text>
+                        <Text fontWeightPreset="semibold">{formatCurrency(detail.totalValue, true)}</Text>
+                    </Box>
+                    <Text mt="t4" color="colorTextSecondary">{`${FUEL_LABEL[detail.fuelType]} · ${formatLiters(detail.liters)}`}</Text>
                 </>
+            ) : (
+                <Text fontWeightPreset="semibold">Lançamento sem detalhes</Text>
+            )}
+            {item.failed ? (
+                <Text mt="t4" fontSize={measure.m12} color="colorTextWarning">
+                    {`Não enviado: ${item.lastError ?? 'erro desconhecido'}`}
+                </Text>
             ) : (
                 <Text mt="t4" fontSize={measure.m12} color="colorTextSecondary">
                     Aguardando envio
                 </Text>
+            )}
+            {(item.failed || !detail) && (
+                <TouchableOpacityBox testID={`descartar-${item.id}`} accessibilityRole="button" mt="t4" py="y8" alignSelf="flex-start" onPress={descartar}>
+                    <Text color="redError" fontWeightPreset="semibold">
+                        Descartar
+                    </Text>
+                </TouchableOpacityBox>
             )}
         </Box>
     );

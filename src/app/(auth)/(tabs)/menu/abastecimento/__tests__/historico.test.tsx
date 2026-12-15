@@ -34,6 +34,9 @@ jest.mock('@/services/outbox', () => ({
     deleteOutboxFiles: (id: string) => mockDeleteFiles(id),
 }));
 
+const mockShowToast = jest.fn();
+jest.mock('@/services/Toast/useToast', () => ({ useToastService: () => ({ showToast: mockShowToast }) }));
+
 const mockList = jest.fn();
 jest.mock('@/domain/agility/fuelEntry', () => ({
     ...jest.requireActual('@/domain/agility/fuelEntry/fuelEntryDisplay'),
@@ -180,6 +183,75 @@ describe('pendências da fila', () => {
         });
         expect(mockDiscard).toHaveBeenCalledWith('k1');
         expect(mockDeleteFiles).toHaveBeenCalledWith('k1');
+    });
+
+    it('payload nulo ou de formato antigo não derruba a tela: linha sem detalhes, com Descartar', async () => {
+        mockList.mockReturnValue({ ...base, items: [linha] });
+        mockOutboxItems.mockReturnValue([fila({ id: 'n1', payload: null }), fila({ id: 'o1', payload: { foo: 1 } })]);
+        const tree = render();
+        const t = tree.root.findAll((n) => typeof n.props.children === 'string').map((n) => n.props.children as string);
+        expect(new Set(t).has('Lançamento sem detalhes')).toBe(true);
+        expect(tree.root.findAllByProps({ testID: 'descartar-n1' }).length).toBeGreaterThan(0);
+        expect(tree.root.findAllByProps({ testID: 'descartar-o1' }).length).toBeGreaterThan(0);
+        expect(t).toContain('08/10/2026 14:30');
+        await act(async () => {
+            tree.root.findByProps({ testID: 'descartar-n1' }).props.onPress();
+        });
+        expect(mockDiscard).toHaveBeenCalledWith('n1');
+        expect(mockDeleteFiles).toHaveBeenCalledWith('n1');
+    });
+
+    it('combustível desconhecido não vira "undefined"', () => {
+        mockList.mockReturnValue({ ...base, items: [] });
+        mockOutboxItems.mockReturnValue([fila({ payload: { payload: { fuelType: 'HIDROGENIO', liters: 1, totalValue: 2 }, filledAt: '2026-10-09T12:00:00.000Z' } })]);
+        const t = textos();
+        expect(t.some((x) => x.includes('undefined'))).toBe(false);
+        expect(t).toContain('Lançamento sem detalhes');
+    });
+
+    it('falha ao apagar a linha da fila avisa o motorista e permite tentar de novo', async () => {
+        mockList.mockReturnValue({ ...base, items: [] });
+        mockOutboxItems.mockReturnValue([fila({ status: 'FAILED', lastError: 'x' })]);
+        mockDiscard.mockRejectedValueOnce(new Error('sqlite'));
+        const tree = render();
+        await act(async () => {
+            tree.root.findByProps({ testID: 'descartar-k1' }).props.onPress();
+        });
+        expect(mockShowToast).toHaveBeenCalledWith({ message: 'Não foi possível descartar. Tente de novo.', type: 'error' });
+        expect(mockDeleteFiles).not.toHaveBeenCalled();
+        await act(async () => {
+            tree.root.findByProps({ testID: 'descartar-k1' }).props.onPress();
+        });
+        expect(mockDeleteFiles).toHaveBeenCalledWith('k1');
+    });
+
+    it('falha ao apagar as fotos, depois de a linha sair, não vira erro para o motorista', async () => {
+        mockList.mockReturnValue({ ...base, items: [] });
+        mockOutboxItems.mockReturnValue([fila({ status: 'FAILED', lastError: 'x' })]);
+        mockDeleteFiles.mockRejectedValueOnce(new Error('fs'));
+        const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+        const tree = render();
+        await act(async () => {
+            tree.root.findByProps({ testID: 'descartar-k1' }).props.onPress();
+        });
+        warn.mockRestore();
+        expect(mockDiscard).toHaveBeenCalledWith('k1');
+        expect(mockShowToast).not.toHaveBeenCalled();
+    });
+
+    it('segundo toque com o descarte em andamento é ignorado', async () => {
+        mockList.mockReturnValue({ ...base, items: [] });
+        mockOutboxItems.mockReturnValue([fila({ status: 'FAILED', lastError: 'x' })]);
+        let release!: () => void;
+        mockDiscard.mockReturnValueOnce(new Promise<void>((r) => (release = r)));
+        const tree = render();
+        const press = tree.root.findByProps({ testID: 'descartar-k1' }).props.onPress;
+        await act(async () => {
+            press();
+            press();
+        });
+        expect(mockDiscard).toHaveBeenCalledTimes(1);
+        await act(async () => release());
     });
 
     it('sem fila, a tela é a de antes', () => {
