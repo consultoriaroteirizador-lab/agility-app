@@ -164,6 +164,28 @@ describe('useProofStamper', () => {
         expect(errorSpy).toHaveBeenCalledWith('[carimbo] falha ao desenhar', CTX, erro);
     });
 
+    // No navegador o view-shot lança na hora (findNodeHandle não existe na web), antes
+    // de devolver promessa: sem tratar isso, a foto esperava os 10 s do timeout.
+    it('captureRef lança de forma síncrona → devolve o ORIGINAL sem esperar o timeout', async () => {
+        const erro = new Error('findNodeHandle is not supported on web');
+        mockCapture.mockImplementation(() => {
+            throw erro;
+        });
+        const renderer = montar();
+
+        let resultado: ImagePickerAsset | undefined;
+        act(() => {
+            void api.stampAsset(ORIGINAL, ['x'], CTX).then((r) => {
+                resultado = r;
+            });
+        });
+        await flush();
+        await carregarImagem(renderer);
+
+        expect(resultado).toBe(ORIGINAL);
+        expect(errorSpy).toHaveBeenCalledWith('[carimbo] falha ao desenhar', CTX, erro);
+    });
+
     it('manipulateAsync lança → devolve o ORIGINAL', async () => {
         mockManipulate.mockImplementation(() => Promise.reject(new Error('decode')));
         montar();

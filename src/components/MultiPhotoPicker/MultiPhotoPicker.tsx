@@ -161,6 +161,8 @@ export default function MultiPhotoPicker({
           width: photoSize,
           height: photoSize,
           position: 'relative',
+          // Mesmo espaço que separa os botões de câmera/galeria da primeira foto.
+          marginRight: 8,
         }}
       >
         <RNImage

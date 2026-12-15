@@ -10,6 +10,7 @@ const STUBS = {
   'expo-maps': 'native-components.js',
   '@maplibre/maplibre-react-native': 'native-components.js',
   'expo-secure-store': 'secure-store.js',
+  'react-native-view-shot': 'view-shot.js',
 };
 
 module.exports = function applyWebSmoke(config, projectRoot) {

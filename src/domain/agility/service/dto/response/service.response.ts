@@ -59,8 +59,11 @@ export interface ServiceResponse {
     /** Order origin */
     orderOrigin: string | null
 
-    /** Invoicing info */
+    /** Faturamento (campo "Faturamento" do painel). NÃO é a nota fiscal: ver `notaFiscal`. */
     invoicing: string | null
+
+    /** Número/chave da NOTA FISCAL (campo "Nota fiscal" do painel; o que o OCR confere). */
+    notaFiscal?: string | null
 
     /** Offer value */
     offerValue: number | null

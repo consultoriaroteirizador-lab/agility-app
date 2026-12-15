@@ -51,8 +51,8 @@ jest.mock('@/domain/agility/driver/useCase', () => ({ useGetMe: () => ({ me: moc
 jest.mock('../TransferOrderList', () => ({ TransferOrderList: () => null }));
 
 const mockParadas = [
-    { serviceId: 'p1', pedidos: [{ id: 'p1', invoicing: '111' }, { id: 'p1b', invoicing: '222' }] },
-    { serviceId: 'p2', pedidos: [{ id: 'p2', invoicing: null }] },
+    { serviceId: 'p1', pedidos: [{ id: 'p1', notaFiscal: '111' }, { id: 'p1b', notaFiscal: '222' }] },
+    { serviceId: 'p2', pedidos: [{ id: 'p2', notaFiscal: null }] },
 ];
 jest.mock('../../_context/RotaContext', () => ({ useRota: () => ({ paradas: mockParadas }) }));
 
@@ -105,9 +105,9 @@ describe('TransferComprovanteStep — carimbo', () => {
         expect(mockUseStampedCapture).toHaveBeenCalledWith(
             'entrega',
             [
-                { id: 'p1', invoicing: '111' },
-                { id: 'p1b', invoicing: '222' },
-                { id: 'p2', invoicing: null },
+                { id: 'p1', notaFiscal: '111' },
+                { id: 'p1b', notaFiscal: '222' },
+                { id: 'p2', notaFiscal: null },
             ],
             'p1',
         );
