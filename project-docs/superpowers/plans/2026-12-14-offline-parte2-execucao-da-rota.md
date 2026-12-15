@@ -372,3 +372,110 @@ O e-mail com o código sai no `service.started` (`email-notification.listener.ts
 
 - Os endpoints online de status da parada (`start`, `start-attendance`, `completion-details`, `fail`, `occurrence`, `draft`) **não conferem se o pedido é do motorista**; só a RLS por empresa protege. O endpoint de sincronização confere (`driverHadService`), mas a falha no caminho online já existe hoje e fica para uma correção própria.
 - Oferta, handoff no CD, reabrir parada e troca de equipamento continuam só online.
+
+## Resultado da execução — back e painel (15/12)
+
+Executado em uma sessão, subagent-driven, com revisão por task e revisão final da branch do back (opus). As tasks do app (2, 7–13) esperam a build nova do dev client e a conferência da Parte 1 no aparelho.
+
+### PRs
+
+| Repo | PR | Tasks | Estado |
+|---|---|---|---|
+| agility-services | #1230 | 1, 1b | mergeada (`cecc3516`) |
+| agility-frontend-platform | #819 | 3 | mergeada (`1f047d76`) |
+| agility-services | #1232 | 4, 5, 6 + `syncConflictPending` na API | mergeada (`fbab3a65`) |
+| agility-frontend-platform | #820 | 14 | aberta; entra depois da #1232 no dev |
+
+Migrations: `20261219120000_service_confirmation_code_sent_at` e `20261220120000_driver_sync_actions`. As duas foram aplicadas num Postgres local com `migrate deploy`.
+
+### O que o app (Bloco C) precisa saber
+
+- `SyncOutcome` ganhou `IN_FLIGHT`. O app deve tratá-lo como transitório e reenviar depois. A lease é de 2 min.
+- `SyncResult` ganhou `resolution?` (`KEEP_DRIVER | KEEP_OPERATOR | ACKNOWLEDGED`). Ele aparece quando o app reenvia uma ação cujo conflito o operador já decidiu.
+- `notifyDriverOfServiceChange` agora leva `message`, com o texto "A central revisou a parada <código>: <resultado>.". O app precisa exibi-lo.
+- Payload inválido volta como REJECTED "Dados da ação inválidos.". Erro de programação volta como REJECTED "Não foi possível aplicar a ação. A central foi avisada.".
+- O endpoint de sync recusa uma ação de parada se não houver posse atual nem evidência do servidor (`ROUTING_DRIVER_ASSIGNED`). Rotas despachadas antes do deploy não têm essa trilha.
+
+### Decisões tomadas na execução
+
+- **Código ao cliente.**
+  - O `service.started` continua levando sempre o código, porque a fila de e-mail não confirma entrega. Custo: o cliente pode receber o código duas vezes.
+  - O código também vai ao cliente quando um pedido entra numa rota já despachada.
+  - O código vai só para as paradas PENDING ou ASSIGNED.
+- **Posse no sync.**
+  - Ações de rota exigem posse estrita.
+  - Ações de parada passam pela classificação. Nada é aplicado sem posse atual ou sem a evidência `driverHadService`.
+  - A evidência falha fechada. Ela vem da trilha gravada só quando uma rota **já despachada** ganha motorista: publicar, aceitar, editar, apply, atribuir ou trocar.
+  - A trilha fica numa categoria própria (`AUDIT_TRAIL`), fora de "Exceções autorizadas".
+  - A janela da evidência vai no máximo 7 dias antes de `occurredAt`.
+- **Idempotência.** O claim é feito por insert e nunca é apagado.
+  - Erro de infraestrutura deixa a ação `IN_FLIGHT`.
+  - A lease de 2 min permite retomar a ação; o `finish` tem cerca pelo `received_at`.
+  - Uma reaplicação que encontra o estado-alvo vira `SAME_RESULT`. Vale também para ações de rota.
+- **Concorrência por parada.** Usa lock Redis (`driver-sync:service:<id>`), com espera de 5 s e TTL de 120 s; advisory lock de sessão não serve por causa do PgBouncer. A resolução usa o mesmo lock.
+  - Lock ocupado: a resposta é `IN_FLIGHT`.
+  - Redis fora: a ação segue sem lock e registra um warn.
+- **Fato prevalece.**
+  - Se a parada foi reatribuída e ainda está ASSIGNED, o sync faz o início implícito com a hora do evento.
+  - Se o domínio recusar depois do movimento, a parada é devolvida à origem. Se o início implícito já foi gravado, ela fica na rota do motorista com conflito pendente.
+  - A parada só é movida para uma rota que é do motorista agora.
+- **Conflito.** Só ações do mesmo motorista são anexadas a uma raiz. Raízes fora das 3 transições forçadas são reaplicadas pelo caminho normal; se o domínio recusar, a resposta é 422 e o conflito não é resolvido.
+- **Transição forçada.**
+  - Restaura a rota e o motorista da ação-raiz. A parada vai para o fim da rota.
+  - COMPLETED→FAILED limpa os campos de conclusão da central. Fotos e assinatura ficam, e os valores anteriores vão para a auditoria.
+- **Painel.**
+  - O item do menu fica em Monitoramento.
+  - A lista tem paginação de 50.
+  - O modal mostra os campos reais dos DTOs e nunca o código.
+
+### Pergunta em aberto para o produto
+
+Com `allowOfflineCheck` ligado, o servidor não distingue uma ação online de uma offline. Qualquer ação enviada pelo sync aceita código errado: ela é aplicada e fica marcada (`CODE_MISMATCH_OFFLINE`). Além disso, o "fato prevalece" alcança paradas removidas nos últimos 7 dias. Vale apertar algum dos dois? A opção vem desligada por empresa, então nada muda até alguém ligá-la.
+
+### Backlog (minors adiados e fora do escopo)
+
+**Back (agility-services)**
+- **Código e e-mail.**
+  - Sem teste de código de coleta com 4 e 5 dígitos. O `isValidDamm` aceita 2 dígitos ou mais.
+  - O código não é reenviado se o e-mail do cliente mudar, nem se a opção for ligada depois da atribuição.
+  - Um erro de banco num pedido aborta o laço de envio.
+  - Empresa com a opção desligada paga a query antes do teste da flag.
+  - O template herdado tem rótulos sem acento.
+- **Idempotência e concorrência.**
+  - Um crash do pod no meio da resolução deixa o conflito marcado como resolvido. Corrigir exige um marcador "resolvendo" com lease.
+  - Corrida residual quando uma execução passa dos 120 s: o lock TTL é igual à lease.
+  - Um crash entre `markConflictPending` e `finish` deixa a flag ligada sem raiz.
+  - Lock ocupado custa 2 min de lease até o reenvio.
+- **Classificação e auditoria.**
+  - `SERVICE_OCCURRENCE` sempre tem FAILED como alvo, então CANCEL_ORDER sobre uma parada cancelada dá REJECT em vez de SAME_RESULT.
+  - `MERGED` sai quase sempre, porque o próprio app e o `markConflictPending` mudam o `updated_at`.
+  - FACT_PREVAILED aplicado no lugar grava uma trilha de movimento enganosa; deveria sair APPLIED.
+  - Na evidência (c), `service.completed`/`started` saem com o motorista novo. O pagamento usa o ator certo.
+  - `CODE_MISMATCH_OFFLINE` é gravado fora da transação da conclusão. Também `markCodeMismatch` marca só a raiz.
+  - A devolução à origem força carga e limite com motivo OUTRO.
+  - `unassignDriver` e o aceite da transportadora não gravam trilha. Os dois falham fechados.
+  - Analytics com kind explícito devolve a categoria `AUDIT_TRAIL` sem rótulo; o motivo-sentinela `TROCA_DE_MOTORISTA` aparece também em publicar e aceitar.
+  - FORM_ANSWER reaplicado pode duplicar a resposta. Já existe uma barreira de 1 s no domínio.
+- **Resolução.**
+  - KEEP_OPERATOR depois de uma devolução falha deixa a parada na rota do motorista.
+  - A rota restaurada não é reconferida na hora da resolução.
+  - Frete por rota não é regerado em CANCELED→COMPLETED se a rota já fechou.
+  - Consumidores de webhook que ordenam pela hora do evento ficam com "completed" depois de um COMPLETED→FAILED.
+  - O retorno pendente de um cancelamento fica aberto depois de CANCELED→COMPLETED.
+  - Uma falha pós-commit em LINE_CHECK ou FORM_ANSWER libera o claim.
+- **Desempenho e segurança.**
+  - Sem índice GIN em `routing_overrides.service_ids`: a view e o `driverHadService` varrem a tabela.
+  - Fazer o EXPLAIN do índice parcial da caixa no dev, com dados.
+  - `getForcedTransition()` sem `serviceId` ainda devolve o store.
+  - `enrichServiceProofUrls` assina chaves sem conferir o prefixo do tenant (levar à auditoria de segurança).
+  - Os endpoints online `start`/`start-attendance`/`form-group-answers` não conferem a posse.
+- **Higiene.**
+  - Tipagem `as never` no dispatcher.
+  - A spec do ataque FORM_ANSWER faz monkey-patch.
+  - `MAX_FUTURE_MS` está duplicado no abastecimento.
+  - P2002 invisível por RLS de filial vira 409.
+
+**Painel (agility-frontend-platform)**
+- Quando outro operador resolve o conflito, o "já resolvido" não mostra quem decidiu.
+- Há um import app→app de `codPayment`.
+- O modal usa `typeof document`. A key da foto é a própria URL.
