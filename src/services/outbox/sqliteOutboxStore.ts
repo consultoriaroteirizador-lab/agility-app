@@ -1,19 +1,8 @@
 import type { SQLiteDatabase } from 'expo-sqlite'
 
 import { notifyOutboxChanged } from './outboxEvents'
-import type { OutboxItem, OutboxKind, OutboxStatus, OutboxStore } from './outboxTypes'
-
-interface OutboxRow {
-  id: string
-  kind: OutboxKind
-  owner: string
-  payload: string
-  files: string
-  status: OutboxStatus
-  attempts: number
-  last_error: string | null
-  created_at: number
-}
+import { toOutboxItem, type OutboxRow } from './outboxRow'
+import type { OutboxStore } from './outboxTypes'
 
 const DDL = `
   PRAGMA journal_mode = WAL;
@@ -49,20 +38,6 @@ function getDb(): Promise<SQLiteDatabase> {
   return dbPromise
 }
 
-function toItem(row: OutboxRow): OutboxItem {
-  return {
-    id: row.id,
-    kind: row.kind,
-    owner: row.owner,
-    payload: JSON.parse(row.payload),
-    files: JSON.parse(row.files),
-    status: row.status,
-    attempts: row.attempts,
-    lastError: row.last_error,
-    createdAt: row.created_at,
-  }
-}
-
 export function createSqliteOutboxStore(): OutboxStore {
   return {
     async enqueue(item) {
@@ -80,7 +55,8 @@ export function createSqliteOutboxStore(): OutboxStore {
         'SELECT * FROM outbox WHERE owner = ? ORDER BY created_at ASC, rowid ASC',
         [owner],
       )
-      return rows.map(toItem)
+      // Linha a linha e sem lançar: uma corrompida volta FAILED em vez de travar a fila do dono.
+      return rows.map(toOutboxItem)
     },
     async markSent(id) {
       const db = await getDb()
