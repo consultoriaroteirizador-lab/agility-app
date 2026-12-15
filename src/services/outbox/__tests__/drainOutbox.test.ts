@@ -100,4 +100,21 @@ describe('drainOutbox', () => {
     expect(await store.list('t:a')).toEqual([expect.objectContaining({ id: '2', status: 'PENDING', attempts: 0 })])
     expect(r.sent).toBe(1)
   })
+
+  it('nova drenagem do mesmo dono depois de uma cancelada envia o resto', async () => {
+    const store = createMemoryOutboxStore()
+    await seed(store, ['1', '2'])
+    let release!: () => void
+    handler.mockImplementationOnce(() => new Promise<void>(resolve => { release = resolve }))
+    let cancelled = false
+    const first = drainOutbox('t:a', store, { isCurrent: () => !cancelled })
+    await new Promise(resolve => setImmediate(resolve))
+    cancelled = true
+    const second = drainOutbox('t:a', store, { isCurrent: () => true })
+    expect(second).not.toBe(first)
+    release()
+    await Promise.all([first, second])
+    expect(handler.mock.calls.map(c => c[0].id)).toEqual(['1', '2'])
+    expect(await store.list('t:a')).toEqual([])
+  })
 })

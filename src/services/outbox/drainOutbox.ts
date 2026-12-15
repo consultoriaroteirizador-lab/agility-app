@@ -20,7 +20,7 @@ export function registerOutboxHandler(kind: OutboxKind, handler: OutboxHandler):
 
 // Uma drenagem por dono: dois donos nunca disputam o mesmo item, e a segunda chamada
 // do mesmo dono reaproveita a promise em curso em vez de reenviar o que já está no ar.
-const inFlight = new Map<string, Promise<DrainResult>>()
+const inFlight = new Map<string, { promise: Promise<DrainResult>; isCurrent: () => boolean }>()
 
 async function run(owner: string, store: OutboxStore, isCurrent: () => boolean): Promise<DrainResult> {
   const result: DrainResult = { sent: 0, failed: 0, stoppedOnNetwork: false }
@@ -63,9 +63,17 @@ export function drainOutbox(
   store: OutboxStore = getOutboxStore(),
   opts: DrainOptions = {},
 ): Promise<DrainResult> {
+  const isCurrent = opts.isCurrent ?? (() => true)
   const running = inFlight.get(owner)
-  if (running) return running
-  const promise = run(owner, store, opts.isCurrent ?? (() => true)).finally(() => inFlight.delete(owner))
-  inFlight.set(owner, promise)
+  // Drenagem em curso e ainda válida: compartilha. Se já foi cancelada (logout/unmount), ela vai parar
+  // sozinha após o envio em voo; a nova encadeia depois dela para nunca haver dois envios do mesmo dono ao mesmo tempo.
+  if (running && running.isCurrent()) return running.promise
+  const previous = running?.promise.catch(() => undefined) ?? Promise.resolve()
+  const promise: Promise<DrainResult> = previous
+    .then(() => run(owner, store, isCurrent))
+    .finally(() => {
+      if (inFlight.get(owner)?.promise === promise) inFlight.delete(owner)
+    })
+  inFlight.set(owner, { promise, isCurrent })
   return promise
 }
