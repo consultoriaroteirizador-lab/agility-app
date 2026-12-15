@@ -1,0 +1,90 @@
+import { drainOutbox, registerOutboxHandler } from '../drainOutbox'
+import { createMemoryOutboxStore } from '../memoryOutboxStore'
+import { deleteOutboxFiles } from '../outboxFiles'
+import type { OutboxItem, OutboxStore } from '../outboxTypes'
+
+jest.mock('../outboxFiles', () => ({
+  deleteOutboxFiles: jest.fn().mockResolvedValue(undefined),
+  persistOutboxFiles: jest.fn(),
+}))
+
+const base = { kind: 'FUEL_ENTRY' as const, payload: {}, files: [] as string[] }
+const handler = jest.fn<Promise<void>, [OutboxItem]>()
+
+async function seed(store: OutboxStore, ids: string[], owner = 't:a') {
+  for (const id of ids) await store.enqueue({ ...base, id, owner })
+}
+
+describe('drainOutbox', () => {
+  beforeEach(() => {
+    handler.mockReset().mockResolvedValue(undefined)
+    ;(deleteOutboxFiles as jest.Mock).mockClear()
+    registerOutboxHandler('FUEL_ENTRY', handler)
+  })
+
+  it('drena em ordem e apaga o enviado', async () => {
+    const store = createMemoryOutboxStore()
+    await seed(store, ['1', '2'])
+    const r = await drainOutbox('t:a', store)
+    expect(handler.mock.calls.map(c => c[0].id)).toEqual(['1', '2'])
+    expect(await store.list('t:a')).toEqual([])
+    expect((deleteOutboxFiles as jest.Mock).mock.calls.map(c => c[0])).toEqual(['1', '2'])
+    expect(r).toEqual({ sent: 2, failed: 0, stoppedOnNetwork: false })
+  })
+
+  it('erro de rede para a drenagem', async () => {
+    const store = createMemoryOutboxStore()
+    await seed(store, ['1', '2'])
+    handler.mockRejectedValueOnce({ error: { code: 'AU-000' } })
+    const r = await drainOutbox('t:a', store)
+    expect(handler).toHaveBeenCalledTimes(1)
+    const [first] = await store.list('t:a')
+    expect(first).toMatchObject({ id: '1', status: 'PENDING', attempts: 1 })
+    expect(r.stoppedOnNetwork).toBe(true)
+  })
+
+  it('4xx marca FAILED e segue para o próximo', async () => {
+    const store = createMemoryOutboxStore()
+    await seed(store, ['1', '2'])
+    handler.mockRejectedValueOnce({ response: { status: 400 }, error: { message: 'Litros acima da capacidade.' } })
+    const r = await drainOutbox('t:a', store)
+    expect(handler).toHaveBeenCalledTimes(2)
+    expect(await store.list('t:a')).toEqual([
+      expect.objectContaining({ id: '1', status: 'FAILED', lastError: 'Litros acima da capacidade.' }),
+    ])
+    expect(r).toEqual({ sent: 1, failed: 1, stoppedOnNetwork: false })
+  })
+
+  it('drenagens simultâneas enviam cada item uma vez', async () => {
+    const store = createMemoryOutboxStore()
+    await seed(store, ['1', '2'])
+    await Promise.all([drainOutbox('t:a', store), drainOutbox('t:a', store)])
+    expect(handler).toHaveBeenCalledTimes(2)
+  })
+
+  it('drena só os itens do dono', async () => {
+    const store = createMemoryOutboxStore()
+    await seed(store, ['a1'], 't:a')
+    await seed(store, ['b1'], 't:b')
+    await drainOutbox('t:a', store)
+    expect(handler.mock.calls.map(c => c[0].id)).toEqual(['a1'])
+    expect((await store.list('t:b')).map(i => i.id)).toEqual(['b1'])
+  })
+
+  it('FAILED não é reenviado', async () => {
+    const store = createMemoryOutboxStore()
+    await seed(store, ['1'])
+    await store.markFailed('1', 'x')
+    await drainOutbox('t:a', store)
+    expect(handler).not.toHaveBeenCalled()
+  })
+
+  it('sem handler para o tipo, o item fica na fila intacto', async () => {
+    const store = createMemoryOutboxStore()
+    await seed(store, ['1'])
+    registerOutboxHandler('FUEL_ENTRY', undefined as never)
+    const r = await drainOutbox('t:a', store)
+    expect(await store.list('t:a')).toEqual([expect.objectContaining({ id: '1', status: 'PENDING', attempts: 0 })])
+    expect(r.sent).toBe(0)
+  })
+})

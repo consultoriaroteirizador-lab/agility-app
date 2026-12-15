@@ -1,0 +1,80 @@
+import { useCallback, useEffect, useState } from 'react'
+import { AppState } from 'react-native'
+
+import * as Network from 'expo-network'
+
+import { useAuthCredentialsService } from '@/services/authCredentials/useAuthCredentialsService'
+
+import { drainOutbox } from './drainOutbox'
+import { getOutboxStore } from './getOutboxStore'
+import { subscribeOutbox } from './outboxEvents'
+import type { OutboxItem, OutboxKind } from './outboxTypes'
+
+function useOutboxOwner(): string | null {
+  const { authCredentials, userAuth } = useAuthCredentialsService()
+  const tenantId = authCredentials?.tenantId
+  const userId = userAuth?.id
+  return tenantId && userId ? `${tenantId}:${userId}` : null
+}
+
+/** Drena a fila no login/boot, quando a conexão volta e quando o app volta ao primeiro plano. */
+export function useOutboxSync(): void {
+  const owner = useOutboxOwner()
+
+  useEffect(() => {
+    if (!owner) return
+    const drain = () => {
+      drainOutbox(owner).catch(() => undefined)
+    }
+    drain()
+
+    const appState = AppState.addEventListener('change', state => {
+      if (state === 'active') drain()
+    })
+
+    // No web o expo-network escuta online/offline; se a plataforma não suportar, só perdemos este gatilho.
+    let network: { remove: () => void } | undefined
+    try {
+      network = Network.addNetworkStateListener(state => {
+        if (state.isConnected) drain()
+      })
+    } catch {
+      network = undefined
+    }
+
+    return () => {
+      appState.remove()
+      network?.remove()
+    }
+  }, [owner])
+}
+
+/** Itens do dono atual (PENDING e FAILED) de um tipo, atualizados a cada mudança na fila. */
+export function useOutboxItems(kind: OutboxKind): OutboxItem[] {
+  const owner = useOutboxOwner()
+  const [items, setItems] = useState<OutboxItem[]>([])
+
+  const reload = useCallback(async () => {
+    if (!owner) return []
+    return (await getOutboxStore().list(owner)).filter(i => i.kind === kind)
+  }, [owner, kind])
+
+  useEffect(() => {
+    let active = true
+    const refresh = () => {
+      reload()
+        .then(next => {
+          if (active) setItems(next)
+        })
+        .catch(() => undefined)
+    }
+    refresh()
+    const unsubscribe = subscribeOutbox(refresh)
+    return () => {
+      active = false
+      unsubscribe()
+    }
+  }, [reload])
+
+  return items
+}
