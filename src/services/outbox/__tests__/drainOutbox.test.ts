@@ -97,6 +97,51 @@ describe('drainOutbox', () => {
     expect(r).toEqual({ sent: 1, failed: 1, stoppedOnNetwork: false })
   })
 
+  it('erro que não veio do servidor (bug ao montar o envio) vira texto para o motorista, não o técnico', async () => {
+    const store = createMemoryOutboxStore()
+    await seed(store, ['1'])
+    handler.mockRejectedValueOnce(new TypeError("Cannot read properties of undefined (reading 'uri')"))
+    await drainOutbox('t:a', store)
+    expect(await store.list('t:a')).toEqual([
+      expect.objectContaining({ id: '1', status: 'FAILED', lastError: 'Não foi possível enviar.' }),
+    ])
+  })
+
+  it('recusa do servidor usa o texto do tipo quando ele registra um', async () => {
+    const store = createMemoryOutboxStore()
+    await seed(store, ['1'])
+    const failureMessage = jest.fn(() => 'Litros: informe um valor maior que zero.')
+    registerOutboxHandler('FUEL_ENTRY', handler, { failureMessage })
+    const erro = { response: { status: 400 }, error: { message: 'Bad Request', validationErrors: [{ message: 'x' }] } }
+    handler.mockRejectedValueOnce(erro)
+    await drainOutbox('t:a', store)
+    expect(failureMessage).toHaveBeenCalledWith(erro)
+    expect(await store.list('t:a')).toEqual([
+      expect.objectContaining({ id: '1', status: 'FAILED', lastError: 'Litros: informe um valor maior que zero.' }),
+    ])
+  })
+
+  it('com texto do tipo registrado, erro que não veio do servidor ainda vira "Não foi possível enviar."', async () => {
+    const store = createMemoryOutboxStore()
+    await seed(store, ['1'])
+    const failureMessage = jest.fn(() => 'não usar')
+    registerOutboxHandler('FUEL_ENTRY', handler, { failureMessage })
+    handler.mockRejectedValueOnce(new Error('ENOENT: arquivo sumiu'))
+    await drainOutbox('t:a', store)
+    expect(failureMessage).not.toHaveBeenCalled()
+    expect(await store.list('t:a')).toEqual([expect.objectContaining({ lastError: 'Não foi possível enviar.' })])
+  })
+
+  it('registrar de novo sem texto do tipo volta à mensagem da API', async () => {
+    const store = createMemoryOutboxStore()
+    await seed(store, ['1'])
+    registerOutboxHandler('FUEL_ENTRY', handler, { failureMessage: () => 'antigo' })
+    registerOutboxHandler('FUEL_ENTRY', handler)
+    handler.mockRejectedValueOnce({ response: { status: 409 }, error: { message: 'Já registrado.' } })
+    await drainOutbox('t:a', store)
+    expect(await store.list('t:a')).toEqual([expect.objectContaining({ lastError: 'Já registrado.' })])
+  })
+
   it('drenagens simultâneas enviam cada item uma vez', async () => {
     const store = createMemoryOutboxStore()
     await seed(store, ['1', '2'])

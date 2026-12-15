@@ -26,8 +26,43 @@ function tentarDeNovo(error: unknown): boolean {
   return erroTransitorio(error) || (typeof status === 'number' && STATUS_DE_ESPERA.includes(status))
 }
 
-export function registerOutboxHandler(kind: OutboxKind, handler: OutboxHandler): void {
+export interface OutboxHandlerOptions {
+  /**
+   * Texto para o motorista quando o servidor recusa o item de vez (ex.: a frase de cada campo de um 400 do DTO,
+   * como o formulário mostra). Sem isto, a mensagem da API.
+   */
+  failureMessage?: (error: unknown) => string
+}
+
+const failureMessages = new Map<OutboxKind, (error: unknown) => string>()
+
+export function registerOutboxHandler(kind: OutboxKind, handler: OutboxHandler, options: OutboxHandlerOptions = {}): void {
   handlers.set(kind, handler)
+  if (options.failureMessage) failureMessages.set(kind, options.failureMessage)
+  else failureMessages.delete(kind)
+}
+
+const SEM_ENVIO = 'Não foi possível enviar.'
+
+/** Veio do servidor (ou do adapter da API): tem status HTTP ou o `error` que o interceptor monta. */
+function erroDaApi(error: unknown): boolean {
+  const e = error as { response?: { status?: unknown }; error?: unknown } | null | undefined
+  return typeof e?.response?.status === 'number' || (typeof e?.error === 'object' && e.error !== null)
+}
+
+/**
+ * O texto do FAILED, que o motorista lê no histórico. Erro de fora da API (bug ao montar o envio, arquivo sumido)
+ * traria texto técnico, então vira a frase genérica; recusa do servidor usa o texto do tipo, se houver.
+ */
+function textoDaRecusa(kind: OutboxKind, error: unknown): string {
+  if (!erroDaApi(error)) return SEM_ENVIO
+  const doTipo = failureMessages.get(kind)
+  if (!doTipo) return mensagemDaApi(error, SEM_ENVIO)
+  try {
+    return doTipo(error) || SEM_ENVIO
+  } catch {
+    return SEM_ENVIO
+  }
 }
 
 // Uma drenagem por dono: dois donos nunca disputam o mesmo item, e a segunda chamada
@@ -57,7 +92,7 @@ async function run(owner: string, store: OutboxStore, isCurrent: () => boolean):
         result.stoppedOnNetwork = true
         break
       }
-      await store.markFailed(item.id, mensagemDaApi(e, 'Não foi possível enviar.'))
+      await store.markFailed(item.id, textoDaRecusa(item.kind, e))
       result.failed++
       continue
     }

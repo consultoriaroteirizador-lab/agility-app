@@ -3,6 +3,6 @@ export type { OutboxItem, OutboxKind, OutboxStatus, OutboxStore } from './outbox
 export { requestOutboxDrain, subscribeOutbox } from './outboxEvents'
 export { deleteOutboxFiles, persistOutboxFiles } from './outboxFiles'
 export { drainOutbox, registerOutboxHandler } from './drainOutbox'
-export type { OutboxHandler } from './drainOutbox'
+export type { OutboxHandler, OutboxHandlerOptions } from './drainOutbox'
 export { outboxOwner } from './outboxOwner'
 export { useOutboxItems, useOutboxOwner, useOutboxSync } from './useOutboxSync'

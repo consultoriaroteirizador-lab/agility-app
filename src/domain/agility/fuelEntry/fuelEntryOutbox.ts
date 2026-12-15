@@ -5,6 +5,7 @@ import { deleteOutboxFiles, getOutboxStore, persistOutboxFiles, registerOutboxHa
 import type { OutboxItem } from '@/services/outbox';
 
 import { fuelEntryAPI, type FuelEntrySendInput } from './fuelEntryAPI';
+import { fuelEntryErrorMessage } from './fuelEntryDisplay';
 
 /** O que vai no JSON da fila; as fotos vão em `OutboxItem.files` (cópias duráveis), na ordem [nota, odômetro]. */
 type FuelEntryOutboxPayload = Pick<FuelEntrySendInput, 'payload' | 'idempotencyKey' | 'filledAt' | 'coords'>;
@@ -43,10 +44,17 @@ function toSendInput(item: OutboxItem): FuelEntrySendInput {
     };
 }
 
-/** Quem drena a fila chama o mesmo `send` da tela; o erro sobe para o dreno decidir entre tentar de novo e falhar. */
+/**
+ * Quem drena a fila chama o mesmo `send` da tela; o erro sobe para o dreno decidir entre tentar de novo e falhar.
+ * Na recusa, o histórico mostra o mesmo texto que o formulário mostraria (a frase de cada campo de um 400).
+ */
 export function registerFuelEntryOutboxHandler(queryClient: QueryClient): void {
-    registerOutboxHandler('FUEL_ENTRY', async (item) => {
-        await fuelEntryAPI.send(toSendInput(item));
-        void queryClient.invalidateQueries({ queryKey: [KEY_FUEL_ENTRIES] });
-    });
+    registerOutboxHandler(
+        'FUEL_ENTRY',
+        async (item) => {
+            await fuelEntryAPI.send(toSendInput(item));
+            void queryClient.invalidateQueries({ queryKey: [KEY_FUEL_ENTRIES] });
+        },
+        { failureMessage: fuelEntryErrorMessage },
+    );
 }

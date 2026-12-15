@@ -75,7 +75,7 @@ describe('enqueueFuelEntry', () => {
 describe('registerFuelEntryOutboxHandler', () => {
     function handler(qc: QueryClient) {
         registerFuelEntryOutboxHandler(qc);
-        expect(mockRegister).toHaveBeenCalledWith('FUEL_ENTRY', expect.any(Function));
+        expect(mockRegister).toHaveBeenCalledWith('FUEL_ENTRY', expect.any(Function), expect.any(Object));
         return mockRegister.mock.calls[0][1] as (item: unknown) => Promise<void>;
     }
 
@@ -109,5 +109,28 @@ describe('registerFuelEntryOutboxHandler', () => {
         ).rejects.toEqual({ error: { code: 'AU-000' } });
         expect(invalidate).not.toHaveBeenCalled();
         qc.clear();
+    });
+});
+
+describe('texto da recusa do abastecimento na fila', () => {
+    function failureMessage() {
+        registerFuelEntryOutboxHandler(new QueryClient());
+        const options = mockRegister.mock.calls[0][2] as { failureMessage?: (e: unknown) => string } | undefined;
+        expect(options?.failureMessage).toEqual(expect.any(Function));
+        return options!.failureMessage!;
+    }
+
+    it('400 do DTO mostra a frase de cada campo, como o formulário', () => {
+        expect(
+            failureMessage()({
+                response: { status: 400 },
+                error: { message: 'Bad Request', code: 'BAD_REQUEST', validationErrors: [{ message: 'Litros: informe um valor maior que zero.' }] },
+            }),
+        ).toBe('Litros: informe um valor maior que zero.');
+    });
+
+    it('recusa com mensagem do back: a mensagem do back', () => {
+        expect(failureMessage()({ response: { status: 422 }, error: { message: 'Você não tem veículo associado. Fale com a central.' } }))
+            .toBe('Você não tem veículo associado. Fale com a central.');
     });
 });
