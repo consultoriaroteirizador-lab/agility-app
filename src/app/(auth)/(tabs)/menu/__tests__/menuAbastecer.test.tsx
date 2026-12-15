@@ -91,11 +91,26 @@ describe('Sair com lançamentos na fila', () => {
         return tree;
     }
 
-    it('com pendência (PENDING ou FAILED), o aviso conta os lançamentos e a saída não apaga a fila', () => {
-        mockOutbox.mockReturnValue([{ status: 'PENDING' }, { status: 'FAILED' }]);
+    it('PENDING e FAILED: "serão enviados" conta só os PENDING; os FAILED têm frase própria; a saída não apaga a fila', () => {
+        mockOutbox.mockReturnValue([{ status: 'PENDING' }, { status: 'PENDING' }, { status: 'FAILED' }]);
         const t = textsOf(abrirSair());
         expect(t).toContain('Há 2 abastecimento(s) ainda não enviado(s). Eles serão enviados quando você entrar de novo com esta conta.');
+        expect(t).toContain('Há 1 abastecimento(s) não enviado(s) com erro; veja o histórico.');
         expect(mockRemove).not.toHaveBeenCalled();
+    });
+
+    it('só FAILED: não promete envio, aponta o histórico', () => {
+        mockOutbox.mockReturnValue([{ status: 'FAILED' }, { status: 'FAILED' }]);
+        const t = textsOf(abrirSair());
+        expect(t).toContain('Há 2 abastecimento(s) não enviado(s) com erro; veja o histórico.');
+        expect(t.filter((x) => x.includes('serão enviados'))).toEqual([]);
+    });
+
+    it('só PENDING: só a frase do envio', () => {
+        mockOutbox.mockReturnValue([{ status: 'PENDING' }]);
+        const t = textsOf(abrirSair());
+        expect(t).toContain('Há 1 abastecimento(s) ainda não enviado(s). Eles serão enviados quando você entrar de novo com esta conta.');
+        expect(t.filter((x) => x.includes('com erro'))).toEqual([]);
     });
 
     it('sem pendência, a confirmação de sempre, sem aviso', () => {
