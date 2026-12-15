@@ -57,11 +57,18 @@ describe('enqueueFuelEntry', () => {
         expect(mockRequestDrain).toHaveBeenCalledTimes(1);
     });
 
-    it('falha ao persistir: rejeita e não enfileira', async () => {
+    it('falha ao persistir (ex.: a segunda cópia): rejeita, não enfileira e apaga a cópia que já saiu', async () => {
         mockPersist.mockRejectedValue(new Error('disco cheio'));
         await expect(enqueueFuelEntry(INPUT, 't:u')).rejects.toThrow('disco cheio');
         expect(mockEnqueue).not.toHaveBeenCalled();
         expect(mockRequestDrain).not.toHaveBeenCalled();
+        expect(mockDeleteFiles).toHaveBeenCalledWith('key-1');
+    });
+
+    it('falha ao persistir e ao apagar: rejeita com o erro da cópia, não o da limpeza', async () => {
+        mockPersist.mockRejectedValue(new Error('disco cheio'));
+        mockDeleteFiles.mockRejectedValue(new Error('apagar'));
+        await expect(enqueueFuelEntry(INPUT, 't:u')).rejects.toThrow('disco cheio');
     });
 
     it('falha ao enfileirar: rejeita e apaga as cópias', async () => {

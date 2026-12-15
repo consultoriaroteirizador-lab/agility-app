@@ -15,7 +15,6 @@ type FuelEntryOutboxPayload = Pick<FuelEntrySendInput, 'payload' | 'idempotencyK
  * lançamento para o back. Rejeita se não conseguir guardar (disco cheio): quem chama mantém o formulário.
  */
 export async function enqueueFuelEntry(input: FuelEntrySendInput, owner: string): Promise<void> {
-    const files = await persistOutboxFiles(input.idempotencyKey, [input.receiptUri, input.odometerUri]);
     const payload: FuelEntryOutboxPayload = {
         payload: input.payload,
         idempotencyKey: input.idempotencyKey,
@@ -23,6 +22,8 @@ export async function enqueueFuelEntry(input: FuelEntrySendInput, owner: string)
         coords: input.coords,
     };
     try {
+        // Dentro do try: se a segunda cópia falhar, a primeira (`outbox/<chave>/0.jpg`) não fica órfã no disco.
+        const files = await persistOutboxFiles(input.idempotencyKey, [input.receiptUri, input.odometerUri]);
         await getOutboxStore().enqueue({ id: input.idempotencyKey, kind: 'FUEL_ENTRY', owner, payload, files });
     } catch (e) {
         await deleteOutboxFiles(input.idempotencyKey).catch(() => undefined);
