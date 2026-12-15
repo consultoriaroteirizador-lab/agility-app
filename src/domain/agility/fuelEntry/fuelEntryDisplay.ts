@@ -10,6 +10,7 @@ export const OFFLINE_MESSAGE = 'Sem internet. O que você digitou continua aqui:
 // Timeout: a request saiu e pode ter sido gravada, mas o formulário reenvia com a mesma chave de idempotência.
 export const TIMEOUT_MESSAGE = 'O envio demorou demais. O que você digitou continua aqui: toque em Enviar de novo. Se ele já tiver chegado, não duplica.';
 export const REPLAYED_ENTRY_MESSAGE = 'Este abastecimento já tinha sido registrado com os dados do primeiro envio. Confira em Meus abastecimentos.';
+export const FUEL_QUEUED_TOAST = 'Sem internet: o abastecimento foi salvo e será enviado quando a conexão voltar.';
 // 413: a compressão falhou e a original passou dos 5 MB; o multer do back recusa em inglês ("File too large").
 export const PHOTO_TOO_LARGE_MESSAGE = 'A foto da nota ficou grande demais para enviar. Tire outra foto e toque em Enviar de novo.';
 export const TOTAL_VALUE_LABEL = 'Valor total pago';

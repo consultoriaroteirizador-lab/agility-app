@@ -48,6 +48,8 @@ const mockCoords = jest.fn();
 jest.mock('@/services/location/getCurrentCoords', () => ({ getCurrentCoords: () => mockCoords() }));
 
 const mockCreate = jest.fn();
+const mockEnqueue = jest.fn();
+jest.mock('@/services/outbox', () => ({ useOutboxOwner: () => 't:u' }));
 const mockRefetch = jest.fn();
 type Ctx = { context: unknown; isLoading: boolean; isError: boolean; error: unknown; refetch: jest.Mock };
 const mockUseContext = jest.fn<Ctx, []>();
@@ -55,6 +57,8 @@ jest.mock('@/domain/agility/fuelEntry', () => ({
     ...jest.requireActual('@/domain/agility/fuelEntry/fuelEntryForm'),
     ...jest.requireActual('@/domain/agility/fuelEntry/fuelEntryDisplay'),
     useFuelEntryContext: () => mockUseContext(),
+    compressReceipt: async (p: { uri: string }) => `comprimida:${p.uri}`,
+    enqueueFuelEntry: (...a: unknown[]) => mockEnqueue(...a),
     useCreateFuelEntry: () => ({ createFuelEntry: mockCreate, isPending: false }),
 }));
 
@@ -73,6 +77,7 @@ beforeEach(() => {
     mockModalProps = null;
     mockUseContext.mockReturnValue({ context: CONTEXTO, isLoading: false, isError: false, error: null, refetch: mockRefetch });
     mockCoords.mockResolvedValue(undefined);
+    mockEnqueue.mockResolvedValue(undefined);
 });
 
 function render() {
@@ -145,9 +150,10 @@ it('envia litros e odômetro convertidos, e vai para Meus abastecimentos', async
     expect(mockCreate).toHaveBeenCalledTimes(1);
     expect(mockCreate).toHaveBeenCalledWith({
         payload: { fuelType: 'DIESEL', liters: 45.5, totalValue: 250, odometerKm: 48210, fullTank: true, paidBy: 'COMPANY' },
-        photo: FOTO,
-        odometerPhoto: FOTO_ODOMETRO,
+        receiptUri: 'comprimida:file://nota.jpg',
+        odometerUri: 'comprimida:file://odometro.jpg',
         idempotencyKey: expect.any(String),
+        filledAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T.*Z$/),
     });
     expect(mockShowToast).toHaveBeenCalledWith({ message: 'Abastecimento registrado.', type: 'success' });
     expect(mockRouter.replace).toHaveBeenCalledWith('/menu/abastecimento/historico');
@@ -170,19 +176,76 @@ it('duplo toque em Enviar: um POST só', async () => {
     expect(mockCreate).toHaveBeenCalledTimes(1);
 });
 
-it('sem internet: diz que precisa de internet e mantém o que foi digitado', async () => {
-    mockCreate.mockRejectedValue({ success: false, error: { message: 'Sem conexão com o servidor.', code: 'AU-000' } });
+const SEM_REDE = { success: false, error: { message: 'Sem conexão com o servidor.', code: 'AU-000' } };
+const TOAST_FILA = 'Sem internet: o abastecimento foi salvo e será enviado quando a conexão voltar.';
+
+it('sem rede: salva na fila e vai para o histórico', async () => {
+    mockCreate.mockRejectedValue(SEM_REDE);
     const t = render();
     preencher(t);
     await act(async () => {
         await botao(t).props.onPress();
     });
-    expect(mockShowToast).toHaveBeenCalledWith({
-        message: 'Sem internet. O que você digitou continua aqui: conecte-se e toque em Enviar de novo.',
-        type: 'error',
+    const enviado = mockCreate.mock.calls[0][0];
+    expect(mockEnqueue).toHaveBeenCalledTimes(1);
+    // a mesma chave do envio que falhou (o back repete pela chave) e o mesmo instante do toque
+    expect(mockEnqueue).toHaveBeenCalledWith(enviado, 't:u');
+    expect(enviado.idempotencyKey).toBe('uuid-1');
+    expect(mockShowToast).toHaveBeenCalledWith({ message: TOAST_FILA, type: 'success' });
+    expect(mockRouter.replace).toHaveBeenCalledWith('/menu/abastecimento/historico');
+});
+
+it('sem rede: o filledAt é gerado uma vez por toque e a chave troca depois de enfileirar', async () => {
+    mockCreate.mockRejectedValueOnce(SEM_REDE);
+    mockCreate.mockResolvedValue({ ...IGUAL, odometerInconsistent: false, previousOdometerKm: null });
+    const t = render();
+    preencher(t);
+    await act(async () => {
+        await botao(t).props.onPress();
     });
-    expect(campo(t, 'Litros').props.value).toBe('45,5');
+    await act(async () => {
+        await botao(t).props.onPress();
+    });
+    expect(mockEnqueue.mock.calls[0][0].filledAt).toBe(mockCreate.mock.calls[0][0].filledAt);
+    expect(mockCreate.mock.calls[1][0].idempotencyKey).not.toBe('uuid-1');
+});
+
+it('timeout também vai para a fila', async () => {
+    mockCreate.mockRejectedValue({ success: false, error: { message: 'A requisição demorou demais.', code: 'AU-000', timeout: true } });
+    const t = render();
+    preencher(t);
+    await act(async () => {
+        await botao(t).props.onPress();
+    });
+    expect(mockEnqueue).toHaveBeenCalledTimes(1);
+    expect(mockShowToast).toHaveBeenCalledWith({ message: TOAST_FILA, type: 'success' });
+    expect(mockRouter.replace).toHaveBeenCalledWith('/menu/abastecimento/historico');
+});
+
+it('4xx continua no formulário, sem fila', async () => {
+    mockCreate.mockRejectedValue({ success: false, error: { message: 'Litros acima do tanque.', code: 'BAD_REQUEST' }, response: { status: 400 } });
+    const t = render();
+    preencher(t);
+    await act(async () => {
+        await botao(t).props.onPress();
+    });
+    expect(mockEnqueue).not.toHaveBeenCalled();
     expect(mockRouter.replace).not.toHaveBeenCalled();
+    expect(campo(t, 'Litros').props.value).toBe('45,5');
+});
+
+it('sem rede e a fila falha (disco cheio): o formulário fica, com o erro na tela', async () => {
+    mockCreate.mockRejectedValue(SEM_REDE);
+    mockEnqueue.mockRejectedValue(new Error('disco cheio'));
+    const t = render();
+    preencher(t);
+    await act(async () => {
+        await botao(t).props.onPress();
+    });
+    expect(mockRouter.replace).not.toHaveBeenCalled();
+    expect(mockShowToast).not.toHaveBeenCalledWith({ message: TOAST_FILA, type: 'success' });
+    expect(mockShowToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
+    expect(campo(t, 'Litros').props.value).toBe('45,5');
 });
 
 it('recusa do back: a frase de cada campo no toast', async () => {
@@ -250,8 +313,8 @@ it('sem veículo (422): a frase do back e Tentar novamente', () => {
 
 const AVISO_REEMBOLSO = 'Vira um pedido de reembolso, aprovado pela central.';
 
-it('a chave nasce ao montar, repete no segundo toque depois de erro de rede e troca depois do sucesso', async () => {
-    mockCreate.mockRejectedValueOnce({ success: false, error: { message: 'Sem conexão com o servidor.', code: 'AU-000' } });
+it('a chave nasce ao montar, repete no segundo toque depois de erro do servidor e troca depois do sucesso', async () => {
+    mockCreate.mockRejectedValueOnce({ success: false, error: { message: 'Erro interno', code: 'N/A' }, response: { status: 503 } });
     mockCreate.mockResolvedValue({ ...IGUAL, odometerInconsistent: false, previousOdometerKm: null });
     const t = render();
     preencher(t);
@@ -357,7 +420,7 @@ describe('valor total e preco por litro', () => {
     });
 
     it('"Enviar assim mesmo" envia uma vez, com a mesma chave do reenvio', async () => {
-        mockCreate.mockRejectedValueOnce({ success: false, error: { message: 'Sem conexão com o servidor.', code: 'AU-000' } });
+        mockCreate.mockRejectedValueOnce({ success: false, error: { message: 'Erro interno', code: 'N/A' }, response: { status: 503 } });
         mockCreate.mockResolvedValue({ totalValue: 6.25, liters: 50, paidBy: 'COMPANY', odometerKm: 48210, odometerInconsistent: false, previousOdometerKm: null });
         const t = render();
         preencher(t);

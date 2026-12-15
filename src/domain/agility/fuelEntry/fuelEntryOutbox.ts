@@ -1,0 +1,50 @@
+import type { QueryClient } from '@tanstack/react-query';
+
+import { KEY_FUEL_ENTRIES } from '@/domain/queryKeys';
+import { deleteOutboxFiles, getOutboxStore, persistOutboxFiles, registerOutboxHandler } from '@/services/outbox';
+import type { OutboxItem } from '@/services/outbox';
+
+import { fuelEntryAPI, type FuelEntrySendInput } from './fuelEntryAPI';
+
+/** O que vai no JSON da fila; as fotos vão em `OutboxItem.files` (cópias duráveis), na ordem [nota, odômetro]. */
+type FuelEntryOutboxPayload = Pick<FuelEntrySendInput, 'payload' | 'idempotencyKey' | 'filledAt' | 'coords'>;
+
+/**
+ * Guarda o lançamento na fila com o id = chave de idempotência: o envio direto que falhou e o da fila são o mesmo
+ * lançamento para o back. Rejeita se não conseguir guardar (disco cheio): quem chama mantém o formulário.
+ */
+export async function enqueueFuelEntry(input: FuelEntrySendInput, owner: string): Promise<void> {
+    const files = await persistOutboxFiles(input.idempotencyKey, [input.receiptUri, input.odometerUri]);
+    const payload: FuelEntryOutboxPayload = {
+        payload: input.payload,
+        idempotencyKey: input.idempotencyKey,
+        filledAt: input.filledAt,
+        coords: input.coords,
+    };
+    try {
+        await getOutboxStore().enqueue({ id: input.idempotencyKey, kind: 'FUEL_ENTRY', owner, payload, files });
+    } catch (e) {
+        await deleteOutboxFiles(input.idempotencyKey).catch(() => undefined);
+        throw e;
+    }
+}
+
+function toSendInput(item: OutboxItem): FuelEntrySendInput {
+    const saved = item.payload as FuelEntryOutboxPayload;
+    return {
+        payload: saved.payload,
+        receiptUri: item.files[0],
+        odometerUri: item.files[1],
+        idempotencyKey: saved.idempotencyKey,
+        filledAt: saved.filledAt,
+        coords: saved.coords,
+    };
+}
+
+/** Quem drena a fila chama o mesmo `send` da tela; o erro sobe para o dreno decidir entre tentar de novo e falhar. */
+export function registerFuelEntryOutboxHandler(queryClient: QueryClient): void {
+    registerOutboxHandler('FUEL_ENTRY', async (item) => {
+        await fuelEntryAPI.send(toSendInput(item));
+        void queryClient.invalidateQueries({ queryKey: [KEY_FUEL_ENTRIES] });
+    });
+}

@@ -8,13 +8,13 @@ import { useAuthCredentialsService } from '@/services/authCredentials/useAuthCre
 import { drainOutbox } from './drainOutbox'
 import { getOutboxStore } from './getOutboxStore'
 import { subscribeOutbox } from './outboxEvents'
+import { outboxOwner } from './outboxOwner'
 import type { OutboxItem, OutboxKind } from './outboxTypes'
 
-function useOutboxOwner(): string | null {
+/** Dono da fila da sessão atual; null sem tenant ou usuário. */
+export function useOutboxOwner(): string | null {
   const { authCredentials, userAuth } = useAuthCredentialsService()
-  const tenantId = authCredentials?.tenantId
-  const userId = userAuth?.id
-  return tenantId && userId ? `${tenantId}:${userId}` : null
+  return outboxOwner(authCredentials?.tenantId, userAuth?.id)
 }
 
 /** Drena a fila no login/boot, quando a conexão volta e quando o app volta ao primeiro plano. */

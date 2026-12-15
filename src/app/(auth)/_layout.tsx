@@ -2,11 +2,14 @@ import { Stack } from 'expo-router';
 
 import { LocationTrackingProvider } from '@/components/LocationTrackingProvider';
 import { ChatProvider } from '@/domain/agility/chat/context';
+import { useFuelEntryOutboxHandler } from '@/domain/agility/fuelEntry/useCase/useFuelEntryOutboxHandler';
 import { NotificationBannerProvider } from '@/services/notificationBanner/NotificationBannerProvider';
 import { OfferAlertProvider } from '@/services/offer/OfferAlertProvider';
 import { useOutboxSync } from '@/services/outbox/useOutboxSync';
 
 export default function LayoutStack() {
+  // Os handlers da fila ANTES do dreno (ordem dos efeitos); um tipo sem handler fica PENDING até alguém registrar.
+  useFuelEntryOutboxHandler();
   useOutboxSync();
 
   return (
