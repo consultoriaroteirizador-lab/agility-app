@@ -22,7 +22,8 @@ function readDetail(raw: unknown): PendingFuelEntry['detail'] {
     const { payload, filledAt } = raw as { payload?: Partial<FuelEntryPayload> | null; filledAt?: unknown };
     if (!payload || typeof payload !== 'object' || typeof filledAt !== 'string') return null;
     const { fuelType, liters, totalValue } = payload;
-    if (!fuelType || !Object.hasOwn(FUEL_LABEL, fuelType)) return null;
+    // Não `Object.hasOwn`: o Hermes do RN 0.81 não tem, e isto roda no render do histórico.
+    if (!fuelType || !Object.prototype.hasOwnProperty.call(FUEL_LABEL, fuelType)) return null;
     if (typeof liters !== 'number' || typeof totalValue !== 'number') return null;
     return { fuelType, liters, totalValue, filledAt };
 }
