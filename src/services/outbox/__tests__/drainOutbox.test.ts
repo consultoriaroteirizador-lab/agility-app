@@ -87,4 +87,17 @@ describe('drainOutbox', () => {
     expect(await store.list('t:a')).toEqual([expect.objectContaining({ id: '1', status: 'PENDING', attempts: 0 })])
     expect(r.sent).toBe(0)
   })
+
+  it('para de enviar quando o dono deixa de ser o atual', async () => {
+    const store = createMemoryOutboxStore()
+    await seed(store, ['1', '2'])
+    let current = true
+    handler.mockImplementationOnce(async () => {
+      current = false
+    })
+    const r = await drainOutbox('t:a', store, { isCurrent: () => current })
+    expect(handler).toHaveBeenCalledTimes(1)
+    expect(await store.list('t:a')).toEqual([expect.objectContaining({ id: '2', status: 'PENDING', attempts: 0 })])
+    expect(r.sent).toBe(1)
+  })
 })

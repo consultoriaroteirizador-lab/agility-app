@@ -4,8 +4,11 @@ import { LocationTrackingProvider } from '@/components/LocationTrackingProvider'
 import { ChatProvider } from '@/domain/agility/chat/context';
 import { NotificationBannerProvider } from '@/services/notificationBanner/NotificationBannerProvider';
 import { OfferAlertProvider } from '@/services/offer/OfferAlertProvider';
+import { useOutboxSync } from '@/services/outbox/useOutboxSync';
 
 export default function LayoutStack() {
+  useOutboxSync();
+
   return (
     // OfferAlertProvider fica ACIMA do LocationTrackingProvider: o popup global
     // de oferta precisa envolver quem dispara `pushOffer` (o WS de telemetria

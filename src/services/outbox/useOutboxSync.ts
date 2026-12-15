@@ -23,8 +23,9 @@ export function useOutboxSync(): void {
 
   useEffect(() => {
     if (!owner) return
+    let current = true
     const drain = () => {
-      drainOutbox(owner).catch(() => undefined)
+      drainOutbox(owner, undefined, { isCurrent: () => current }).catch(() => undefined)
     }
     drain()
 
@@ -43,6 +44,7 @@ export function useOutboxSync(): void {
     }
 
     return () => {
+      current = false
       appState.remove()
       network?.remove()
     }

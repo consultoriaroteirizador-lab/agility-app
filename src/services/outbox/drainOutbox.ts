@@ -22,11 +22,13 @@ export function registerOutboxHandler(kind: OutboxKind, handler: OutboxHandler):
 // do mesmo dono reaproveita a promise em curso em vez de reenviar o que já está no ar.
 const inFlight = new Map<string, Promise<DrainResult>>()
 
-async function run(owner: string, store: OutboxStore): Promise<DrainResult> {
+async function run(owner: string, store: OutboxStore, isCurrent: () => boolean): Promise<DrainResult> {
   const result: DrainResult = { sent: 0, failed: 0, stoppedOnNetwork: false }
   const items = await store.list(owner)
 
   for (const item of items) {
+    // O handler usa o axios compartilhado (token atual): se o dono mudou, não enviar item do anterior.
+    if (!isCurrent()) break
     if (item.status !== 'PENDING') continue
     const handler = handlers.get(item.kind)
     // Sem handler o item não é descartado nem marcado: continua PENDING até alguém registrar.
@@ -51,10 +53,19 @@ async function run(owner: string, store: OutboxStore): Promise<DrainResult> {
   return result
 }
 
-export function drainOutbox(owner: string, store: OutboxStore = getOutboxStore()): Promise<DrainResult> {
+export interface DrainOptions {
+  /** Consultado antes de cada envio; false interrompe a drenagem sem tocar nos itens restantes. */
+  isCurrent?: () => boolean
+}
+
+export function drainOutbox(
+  owner: string,
+  store: OutboxStore = getOutboxStore(),
+  opts: DrainOptions = {},
+): Promise<DrainResult> {
   const running = inFlight.get(owner)
   if (running) return running
-  const promise = run(owner, store).finally(() => inFlight.delete(owner))
+  const promise = run(owner, store, opts.isCurrent ?? (() => true)).finally(() => inFlight.delete(owner))
   inFlight.set(owner, promise)
   return promise
 }
