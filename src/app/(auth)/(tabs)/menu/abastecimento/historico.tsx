@@ -114,9 +114,11 @@ export default function MeusAbastecimentosScreen() {
         refetch();
     };
 
+    // A primeira página pode levar até o timeout: a fila do aparelho já está à mão e aparece desde já.
     if (isLoading) {
         return (
             <ScreenBase buttonLeft={<ButtonBack />} title={titulo}>
+                {pendentesNoTopo}
                 <Box flex={1} justifyContent="center" alignItems="center">
                     <ActivityIndicator size="large" />
                 </Box>

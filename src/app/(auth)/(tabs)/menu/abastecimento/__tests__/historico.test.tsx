@@ -263,6 +263,15 @@ describe('pendências da fila', () => {
         expect(t).toContain('08/10/2026 14:30');
     });
 
+    it('carregando a primeira página: as pendências já aparecem', () => {
+        mockList.mockReturnValue({ ...base, items: [], isLoading: true });
+        mockOutboxItems.mockReturnValue([fila(), fila({ id: 'k2', status: 'FAILED', lastError: 'Odômetro inválido' })]);
+        const t = textos();
+        expect(t).toContain('Aguardando envio');
+        expect(t).toContain('Não enviado: Odômetro inválido');
+        expect(t).toContain('Diesel · 30 L');
+    });
+
     it('puxar para atualizar também tenta enviar a fila', () => {
         mockList.mockReturnValue({ ...base, items: [linha] });
         mockOutboxItems.mockReturnValue([fila()]);
