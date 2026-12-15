@@ -146,14 +146,17 @@ export const NotificationProvider: React.FC<NotificationProviderProps> = ({
   // Seu hook de registro
   const { registerUserNotification } = useRegisterUserNotification({
     onSuccess: (response) => {
-      if (isDevelopment) console.log('NotificationProvider: token registrado com sucesso:', response);
+      // Os logs com o prefixo [PushNotifications] saem também no build de release (logcat, tag ReactNativeJS):
+      // é por eles que se descobre, no aparelho, em que passo o registro do token parou. Nunca imprimem o token.
+      console.log('[PushNotifications] Token registrado no backend.');
+      if (isDevelopment) console.log('NotificationProvider: resposta do registro:', response);
       setTokenRegistered(true);
       setIsRegistering(false);
       // Salva no AsyncStorage que o token foi registrado
       AsyncStorage.setItem(TOKEN_REGISTERED_KEY, 'true').catch((e) => isDevelopment && console.error(e));
     },
     onError: (error) => {
-      if (isDevelopment) console.error('NotificationProvider: erro ao registrar token:', error);
+      console.warn('[PushNotifications] O backend recusou o registro do token:', error?.error?.message ?? error?.message ?? 'erro desconhecido');
       setIsRegistering(false);
       setTokenRegistered(false);
     }
@@ -217,7 +220,7 @@ export const NotificationProvider: React.FC<NotificationProviderProps> = ({
 
       // Prevenir registro se o usuário tem senha temporária
       if (userAuth?.status === 'ACTIVE_WITH_TEMPORARY_PASSWORD') {
-        if (isDevelopment) console.warn("Usuário com senha temporária. Token não será registrado até alterar a senha.");
+        console.warn("[PushNotifications] Registro adiado: usuário com senha temporária, até alterar a senha.");
         return;
       }
 
@@ -227,7 +230,7 @@ export const NotificationProvider: React.FC<NotificationProviderProps> = ({
       }
 
       if (!deviceId) {
-        if (isDevelopment) console.warn("deviceId ainda não disponível. Registro será feito quando estiver pronto.");
+        console.warn("[PushNotifications] Registro adiado: deviceId ainda não disponível.");
         return;
       }
 
@@ -240,7 +243,7 @@ export const NotificationProvider: React.FC<NotificationProviderProps> = ({
 
       try {
         setIsRegistering(true);
-        if (isDevelopment) console.log("Registrando token no backend...");
+        console.log("[PushNotifications] Enviando o token ao backend (POST /notifications/push-token).");
 
         await registerUserNotification({
           token,
@@ -357,9 +360,12 @@ export const NotificationProvider: React.FC<NotificationProviderProps> = ({
         if (fingerprint?.deviceId) {
           setDeviceId(fingerprint.deviceId);
           if (isDevelopment) console.log("NotificationProvider: deviceId inicializado:", fingerprint.deviceId);
+        } else {
+          // Sem deviceId o token nunca é enviado: o registro fica adiado para sempre nesta sessão.
+          console.warn("[PushNotifications] Sem deviceId: o fingerprint do aparelho voltou vazio.");
         }
       } catch (error) {
-        if (isDevelopment) console.error("NotificationProvider: erro ao obter deviceId:", error);
+        console.warn("[PushNotifications] Erro ao obter o deviceId:", error instanceof Error ? error.message : String(error));
       }
     };
     initDeviceId();

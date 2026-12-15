@@ -56,7 +56,9 @@ export async function registerForPushNotificationsAsync(): Promise<string | null
       projectId,
     });
     token = pushTokenObject.data;
-    console.log("[PushNotifications] Token obtido:", token);
+    // O token dá acesso a mandar push para este aparelho: só em desenvolvimento ele aparece no log.
+    console.log("[PushNotifications] Token Expo obtido.");
+    if (__DEV__) console.log("[PushNotifications] Token:", token);
   } catch (e: unknown) {
     console.log("[PushNotifications] Erro ao obter token:", e instanceof Error ? e.message : String(e));
     return null;
