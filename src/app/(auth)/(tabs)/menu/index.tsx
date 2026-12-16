@@ -14,6 +14,18 @@ import { measure } from '@/theme';
 import { BiometricPasswordPrompt } from './_components/BiometricPasswordPrompt';
 import { useBiometricActivation } from './_hooks/useBiometricActivation';
 
+/** O aviso do "Sair" para o que ainda está na fila: a frase do abastecimento se só há abastecimento. */
+function textoDoEnvioPendente(pendentes: { kind: string }[]): string | null {
+  const n = pendentes.length;
+  if (n === 0) return null;
+  if (pendentes.every((i) => i.kind === 'FUEL_ENTRY')) {
+    return `Há ${n} abastecimento(s) ainda não enviado(s). Eles serão enviados quando você entrar de novo com esta conta.`;
+  }
+  return n === 1
+    ? 'Há 1 ação ainda não enviada. Ela será enviada quando você entrar de novo com esta conta.'
+    : `Há ${n} ações ainda não enviadas. Elas serão enviadas quando você entrar de novo com esta conta.`;
+}
+
 interface MenuItem {
   label: string;
   href: string;
@@ -24,11 +36,14 @@ export default function MenuScreen() {
   const router = useRouter();
   const { userAuth, removeCredentials } = useAuthCredentialsService();
   const [popupSair, setPopupSair] = useState(false);
-  // Sair não apaga a fila (o dono dela volta a drenar no próximo login). Só os PENDING "serão enviados": um
-  // FAILED nunca é reenviado, então tem frase própria, apontando o histórico (onde se descarta).
-  const filaAbastecimento = useOutboxItems('FUEL_ENTRY');
-  const aguardandoEnvio = filaAbastecimento.filter((i) => i.status === 'PENDING').length;
-  const comErro = filaAbastecimento.filter((i) => i.status === 'FAILED').length;
+  // Sair não apaga a fila (o dono dela volta a drenar no próximo login). Só os PENDING "serão enviados", de
+  // qualquer tipo (abastecimento e ações da rota): um FAILED nunca é reenviado. O abastecimento com erro tem frase
+  // própria, apontando o histórico (onde se descarta); a ação da rota recusada aparece na tela da rota.
+  const fila = useOutboxItems();
+  const pendentes = fila.filter((i) => i.status === 'PENDING');
+  const aguardandoEnvio = pendentes.length;
+  const avisoDeEnvio = textoDoEnvioPendente(pendentes);
+  const comErro = fila.filter((i) => i.kind === 'FUEL_ENTRY' && i.status === 'FAILED').length;
   // "Abastecer" só com veículo associado (spec §6): o contexto dá 422 sem veículo, com veículo de
   // outra filial e com elétrico. Carregando ou com erro, o item não aparece.
   const { context: fuelContext, refetchIfFailed: refetchFuelContextIfFailed } = useFuelEntryContext();
@@ -240,9 +255,9 @@ export default function MenuScreen() {
             <Text preset="text18" fontWeightPreset='bold' color="colorTextPrimary" mb="y8">
               Deseja realmente sair?
             </Text>
-            {aguardandoEnvio > 0 && (
+            {avisoDeEnvio && (
               <Text preset="text13" color="colorTextSecondary" textAlign="center">
-                {`Há ${aguardandoEnvio} abastecimento(s) ainda não enviado(s). Eles serão enviados quando você entrar de novo com esta conta.`}
+                {avisoDeEnvio}
               </Text>
             )}
             {comErro > 0 && (
