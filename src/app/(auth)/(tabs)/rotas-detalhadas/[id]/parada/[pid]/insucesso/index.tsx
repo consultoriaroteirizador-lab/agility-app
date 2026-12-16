@@ -294,7 +294,10 @@ function FalhaScreenContent() {
 
     // Sem rede, ou o registro caiu por rede: vai para a fila com o mesmo corpo (POST /services/:id/occurrence)
     // e a tela segue como em sucesso. A foto que não subiu vai do aparelho, depois das que já subiram.
-    if (!vaiParaAFila(rotaId)) {
+    // Foto que ficou no aparelho sem rede ('offline') também vai pela fila, que a sobe antes de enviar: o registro
+    // online a deixaria para trás (igual à conferência com foto local).
+    const fotoSoNoAparelho = (photos as { __uploadStatus?: string }[]).some((p) => p.__uploadStatus === 'offline');
+    if (!fotoSoNoAparelho && !vaiParaAFila(rotaId)) {
       try {
         await registerOccurrenceAsync({ id: serviceId, payload });
         return;

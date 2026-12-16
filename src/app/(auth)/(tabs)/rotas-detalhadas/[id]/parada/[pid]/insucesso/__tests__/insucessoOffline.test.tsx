@@ -72,6 +72,8 @@ jest.mock('../../_hooks/useStampedCapture', () => ({
 }));
 
 const mockClearDraft = jest.fn();
+// A foto que não subiu: 'offline' (tirada sem rede) ou 'failed' (a subida foi recusada; o caminho online é tentado).
+let mockLocalStatus: 'offline' | 'failed' = 'offline';
 jest.mock('../../_hooks/useInsucessoDraft', () => ({
     useInsucessoDraft: () => ({
         selectedReason: 'm1',
@@ -80,7 +82,7 @@ jest.mock('../../_hooks/useInsucessoDraft', () => ({
         setNotes: jest.fn(),
         photos: [
             { uri: 'file://subiu.jpg', __s3Url: 'services/k0.jpg', __uploadStatus: 'uploaded' },
-            { uri: 'file://local.jpg', __localUri: 'file://local.jpg', __uploadStatus: 'offline' },
+            { uri: 'file://local.jpg', __localUri: 'file://local.jpg', __uploadStatus: mockLocalStatus },
         ],
         addPhotos: jest.fn(),
         removePhoto: jest.fn(),
@@ -120,6 +122,7 @@ async function registrar() {
 
 beforeEach(() => {
     mockButtons = {};
+    mockLocalStatus = 'offline';
     queryClient = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity, retry: false } } });
     mockQueue.mockResolvedValue(undefined);
     mockClearDraft.mockResolvedValue(undefined);
@@ -168,7 +171,18 @@ it('offline: enfileira SERVICE_OCCURRENCE (com a foto do aparelho), limpa o rasc
     act(() => tree.unmount());
 }, 30000);
 
+it('online com foto que ficou no aparelho sem rede: o insucesso vai pela fila (que sobe a foto), sem chamar a API', async () => {
+    const tree = await render();
+
+    await registrar();
+
+    expect(mockRegisterAsync).not.toHaveBeenCalled();
+    expect(mockQueue).toHaveBeenCalledWith(ESPERADO);
+    act(() => tree.unmount());
+});
+
 it('online, mas o registro falha por rede: enfileira, sem toast de erro', async () => {
+    mockLocalStatus = 'failed';
     mockRegisterAsync.mockImplementation(async () => {
         mockOccurrenceOptions.onError?.(ERRO_DE_REDE);
         throw ERRO_DE_REDE;
@@ -197,6 +211,7 @@ it('online com ação anterior desta rota na fila: o insucesso vai para a fila a
 });
 
 it('o registro cai por rede depois do timeout: a hora do fato é a do toque em "Registrar insucesso"', async () => {
+    mockLocalStatus = 'failed';
     jest.useFakeTimers({ now: new Date('2026-12-16T12:00:00.000Z'), doNotFake: ['setTimeout', 'setImmediate', 'nextTick', 'queueMicrotask', 'setInterval'] });
     mockRegisterAsync.mockImplementation(async () => {
         jest.setSystemTime(new Date('2026-12-16T12:01:00.000Z'));
@@ -210,6 +225,7 @@ it('o registro cai por rede depois do timeout: a hora do fato é a do toque em "
 });
 
 it('online, recusa do servidor: não enfileira e mostra o erro de hoje', async () => {
+    mockLocalStatus = 'failed';
     const recusa = { success: false, error: { message: 'Motivo inválido', code: 'X' }, response: { status: 400 } };
     mockRegisterAsync.mockImplementation(async () => {
         mockOccurrenceOptions.onError?.(recusa);
