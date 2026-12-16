@@ -34,6 +34,9 @@ jest.mock('@/services/outbox/outboxEvents', () => {
   return { ...actual, requestOutboxDrain: jest.fn() }
 })
 
+const mockFileInfo = jest.fn()
+jest.mock('expo-file-system/legacy', () => ({ getInfoAsync: (...a: unknown[]) => mockFileInfo(...a) }))
+
 let mockUuidSeq = 0
 jest.mock('expo-crypto', () => ({ randomUUID: () => `uuid-${++mockUuidSeq}` }))
 
@@ -70,6 +73,7 @@ beforeEach(() => {
   qc.setQueryData(['services', 's1'], { result: { id: 's1', status: 'IN_ATTENDANCE', identificationCode: 'P-7', updatedAt: '2026-12-16T11:00:00.000Z' } })
   mockPersist.mockImplementation(async (id: string, uris: string[]) => uris.map((_, i) => `file://doc/outbox/${id}/${i}.jpg`))
   mockDeleteFiles.mockResolvedValue(undefined)
+  mockFileInfo.mockResolvedValue({ exists: true })
   mockPost.mockResolvedValue(synced('APPLIED'))
   registerRouteActionHandlers(qc)
 })
@@ -282,6 +286,53 @@ describe('handler das ações da rota', () => {
     expect(mockPost).not.toHaveBeenCalled()
     const [item] = await mockStore.list(OWNER)
     expect(item.status).toBe('PENDING')
+  })
+
+  it('foto que sumiu do aparelho: FAILED com a frase do motorista, sem subir nada, e a fila segue', async () => {
+    mockFileInfo.mockImplementation(async (uri: string) => ({ exists: !uri.endsWith('/1.jpg') }))
+    await enqueueRouteAction(qc, COMPLETION, OWNER)
+    await enqueueRouteAction(qc, { kind: 'ROUTING_START', routingId: 'r1', payload: {} }, OWNER)
+
+    const r = await drainOutbox(OWNER, mockStore)
+
+    expect(r).toEqual({ sent: 1, failed: 1, stoppedOnNetwork: false })
+    expect(mockUploadPhotos).not.toHaveBeenCalled()
+    expect(mockUploadSignature).not.toHaveBeenCalled()
+    expect(mockPost.mock.calls.map(c => c[1].kind)).toEqual(['ROUTING_START'])
+    const [failed] = await mockStore.list(OWNER)
+    expect(failed).toMatchObject({ id: 'uuid-1', status: 'FAILED', lastError: 'A foto não está mais no aparelho.' })
+    expect((qc.getQueryData(['services', 's1']) as { result: object }).result).not.toHaveProperty('__pendingSync')
+  })
+
+  it('erro ao consultar o arquivo conta como arquivo sumido', async () => {
+    mockFileInfo.mockRejectedValue(new Error('EACCES'))
+    await enqueueRouteAction(qc, COMPLETION, OWNER)
+    await drainOutbox(OWNER, mockStore)
+    const [failed] = await mockStore.list(OWNER)
+    expect(failed).toMatchObject({ status: 'FAILED', lastError: 'A foto não está mais no aparelho.' })
+  })
+
+  it.each([
+    ['foto', () => mockUploadPhotos],
+    ['assinatura', () => mockUploadSignature],
+  ])('recusa do upload da %s (4xx): FAILED com frase em português, não o texto cru do endpoint', async (_label, mockOf) => {
+    mockUploadPhotos.mockResolvedValue(['k'])
+    mockUploadSignature.mockResolvedValue('s')
+    mockOf().mockRejectedValue({ response: { status: 400 }, error: { message: 'Invalid file type' } })
+    await enqueueRouteAction(qc, COMPLETION, OWNER)
+    await drainOutbox(OWNER, mockStore)
+    expect(mockPost).not.toHaveBeenCalled()
+    const [failed] = await mockStore.list(OWNER)
+    expect(failed).toMatchObject({ status: 'FAILED', lastError: 'Não foi possível enviar a foto.' })
+  })
+
+  it('5xx no upload: fica PENDING (tenta de novo depois)', async () => {
+    mockUploadPhotos.mockRejectedValue({ response: { status: 502 }, error: { message: 'Bad Gateway' } })
+    await enqueueRouteAction(qc, COMPLETION, OWNER)
+    const r = await drainOutbox(OWNER, mockStore)
+    expect(r.stoppedOnNetwork).toBe(true)
+    const [item] = await mockStore.list(OWNER)
+    expect(item).toMatchObject({ status: 'PENDING', attempts: 1 })
   })
 
   it('400 do envelope (recusa definitiva fora do sync): FAILED com a mensagem e a projeção sai', async () => {

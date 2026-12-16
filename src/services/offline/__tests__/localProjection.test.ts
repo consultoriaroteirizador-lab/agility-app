@@ -1,4 +1,4 @@
-import { QueryClient } from '@tanstack/react-query'
+import { QueryClient, dehydrate, hydrate } from '@tanstack/react-query'
 
 import { createMemoryOutboxStore } from '@/services/outbox/memoryOutboxStore'
 import type { OutboxStore } from '@/services/outbox/outboxTypes'
@@ -162,6 +162,31 @@ describe('watchPendingRouteActions: a projeção sobrevive ao dado do servidor e
     stop = watchPendingRouteActions(qc, 't:u', store)
     await flush()
     expect(one(qc, ['routings', 'r1'])).toEqual({ id: 'r1', status: 'IN_PROGRESS', __pendingSync: true })
+  })
+
+  /** O disco tinha `data`; a query já existe vazia (o useQuery montou antes de o persister terminar de ler). */
+  function restoreInto(target: QueryClient, key: unknown[], data: unknown) {
+    const disk = new QueryClient()
+    disk.setQueryData(key, data)
+    const state = dehydrate(disk)
+    disk.clear()
+    target.getQueryCache().build(target, { queryKey: key })
+    hydrate(target, state)
+  }
+
+  it('restauração do disco numa query que já existe vazia (setState): reaplica enquanto o item está PENDING', async () => {
+    await enqueue('a1', 'SERVICE_COMPLETION', 's1')
+    stop = watchPendingRouteActions(qc, 't:u', store)
+    await flush()
+    restoreInto(qc, ['services', 's1'], { result: { id: 's1', status: 'IN_ATTENDANCE' } })
+    expect(one(qc, ['services', 's1'])).toEqual({ id: 's1', status: 'COMPLETED', __pendingSync: true })
+  })
+
+  it('restauração do disco com marca de um item já enviado: a marca sai', async () => {
+    stop = watchPendingRouteActions(qc, 't:u', store)
+    await flush()
+    restoreInto(qc, ['services', 's1'], { result: { id: 's1', status: 'COMPLETED', __pendingSync: true } })
+    expect(one(qc, ['services', 's1'])).toEqual({ id: 's1', status: 'COMPLETED' })
   })
 
   it('FAILED e outro dono não projetam', async () => {

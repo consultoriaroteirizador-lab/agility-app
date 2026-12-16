@@ -1,4 +1,4 @@
-import { drainOutbox, registerOutboxHandler } from '../drainOutbox'
+import { drainOutbox, OutboxRefusal, registerOutboxHandler } from '../drainOutbox'
 import { createMemoryOutboxStore } from '../memoryOutboxStore'
 import { deleteOutboxFiles } from '../outboxFiles'
 import type { OutboxItem, OutboxStore } from '../outboxTypes'
@@ -203,5 +203,16 @@ describe('drainOutbox', () => {
     await Promise.all([first, second])
     expect(handler.mock.calls.map(c => c[0].id)).toEqual(['1', '2'])
     expect(await store.list('t:a')).toEqual([])
+  })
+
+  it('OutboxRefusal: FAILED com a frase pronta (mesmo sendo erro de fora da API) e a fila segue', async () => {
+    const store = createMemoryOutboxStore()
+    await seed(store, ['1', '2'])
+    registerOutboxHandler('FUEL_ENTRY', handler, { failureMessage: () => 'texto do tipo' })
+    handler.mockRejectedValueOnce(new OutboxRefusal('A foto não está mais no aparelho.'))
+    const r = await drainOutbox('t:a', store)
+    expect(r).toEqual({ sent: 1, failed: 1, stoppedOnNetwork: false })
+    const [first] = await store.list('t:a')
+    expect(first).toMatchObject({ id: '1', status: 'FAILED', lastError: 'A foto não está mais no aparelho.' })
   })
 })

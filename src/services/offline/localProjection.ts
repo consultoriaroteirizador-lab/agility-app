@@ -286,7 +286,10 @@ export function watchPendingRouteActions(qc: QueryClient, owner: string, store: 
   })
   const unsubscribeCache = qc.getQueryCache().subscribe(event => {
     if (!active || !loaded || applying) return
-    const isNewData = (event.type === 'updated' && event.action.type === 'success') || event.type === 'added'
+    // `setState`: a restauração do disco (`hydrate`) escreve assim numa query que já existe (o useQuery a criou
+    // vazia enquanto o persister ainda lia o disco). O guard `applying` continua impedindo o laço.
+    const isNewData =
+      (event.type === 'updated' && (event.action.type === 'success' || event.action.type === 'setState')) || event.type === 'added'
     if (!isNewData || !isRouteQuery(event.query.queryKey)) return
     projectQuery(qc, event.query, currentEffects(), true)
   })

@@ -1,11 +1,12 @@
 import type { QueryClient } from '@tanstack/react-query'
+import * as FileSystem from 'expo-file-system/legacy'
 
 import { apiAgility } from '@/api/apiConfig'
 import { mensagemDaApi } from '@/api/apiErrorMessage'
 import type { BaseResponse } from '@/api/baseResponse'
 import { uploadServicePhotoUris, uploadSignature } from '@/domain/agility/service/serviceUploadUtils'
 import { KEY_ROUTINGS, KEY_SERVICES, moneyChangedKeys, routeStopChangedKeys } from '@/domain/queryKeys'
-import { registerOutboxHandler, tentarDeNovo } from '@/services/outbox/drainOutbox'
+import { OutboxRefusal, registerOutboxHandler, tentarDeNovo } from '@/services/outbox/drainOutbox'
 import type { OutboxItem } from '@/services/outbox/outboxTypes'
 
 import { ROUTE_ACTION_KINDS, settleRouteAction, type RouteActionKind } from './localProjection'
@@ -40,17 +41,48 @@ function existingKeys(value: unknown): string[] {
   return []
 }
 
+export const FOTO_SUMIU = 'A foto não está mais no aparelho.'
+export const FOTO_RECUSADA = 'Não foi possível enviar a foto.'
+
+/**
+ * Arquivo sumido (limpeza do sistema, app reinstalado) faria o upload falhar sem resposta HTTP, igual a falta de
+ * rede: o item ficaria PENDING para sempre e travaria as ações seguintes da rota. Confere antes e recusa de vez.
+ */
+async function assertLocalFilesExist(saved: RouteActionOutboxPayload): Promise<void> {
+  for (const uri of (saved.localFiles ?? []).flatMap(g => g.uris)) {
+    let exists = false
+    try {
+      exists = (await FileSystem.getInfoAsync(uri)).exists
+    } catch {
+      exists = false
+    }
+    if (!exists) throw new OutboxRefusal(FOTO_SUMIU)
+  }
+}
+
+/** Sem rede ou 5xx: relança (fica na fila). Recusa do upload: frase do motorista, não o texto cru do endpoint. */
+async function upload<T>(send: () => Promise<T>): Promise<T> {
+  try {
+    return await send()
+  } catch (e) {
+    if (tentarDeNovo(e)) throw e
+    throw new OutboxRefusal(FOTO_RECUSADA)
+  }
+}
+
 /** Troca as fotos locais pelas chaves do upload, no campo e no formato que o envio online usa. */
 async function withUploadedFiles(kind: RouteActionKind, saved: RouteActionOutboxPayload): Promise<Record<string, unknown>> {
+  await assertLocalFilesExist(saved)
   const payload: Record<string, unknown> = { ...saved.payload }
   for (const group of saved.localFiles ?? []) {
     const [parent, leaf] = splitField(group.field)
     const holder = parent ? { ...((payload[parent] as Record<string, unknown> | undefined) ?? {}) } : payload
     if (leaf === 'customerSignature') {
-      const key = await uploadSignature(group.uris[0], saved.serviceId)
+      const key = await upload(() => uploadSignature(group.uris[0], saved.serviceId))
       if (key) holder[leaf] = key
     } else {
-      const keys = [...existingKeys(holder[leaf]), ...(await uploadServicePhotoUris(group.uris, saved.serviceId))]
+      const uploaded = await upload(() => uploadServicePhotoUris(group.uris, saved.serviceId))
+      const keys = [...existingKeys(holder[leaf]), ...uploaded]
       if (keys.length > 0) holder[leaf] = !parent && PHOTO_PROOF_AS_LIST.includes(kind) ? keys : keys.join(',')
     }
     if (parent) payload[parent] = holder

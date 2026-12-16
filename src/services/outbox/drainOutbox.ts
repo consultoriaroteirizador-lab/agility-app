@@ -47,6 +47,24 @@ export function registerOutboxHandler(kind: OutboxKind, handler: OutboxHandler, 
 
 const SEM_ENVIO = 'Não foi possível enviar.'
 
+/**
+ * Recusa definitiva decidida no aparelho, com o texto pronto para o motorista (ex.: a foto sumiu do aparelho).
+ * Não tem status HTTP, então nunca é "tentar de novo": o item vira FAILED com esta mensagem e a fila segue.
+ */
+export class OutboxRefusal extends Error {
+  constructor(driverMessage: string) {
+    super(driverMessage)
+    this.name = 'OutboxRefusal'
+  }
+
+  /** Marca própria em vez de instanceof: subclasse de Error transpilada pode perder o protótipo. */
+  readonly outboxRefusal = true
+}
+
+function isOutboxRefusal(error: unknown): error is OutboxRefusal {
+  return (error as { outboxRefusal?: unknown } | null | undefined)?.outboxRefusal === true
+}
+
 /** Veio do servidor (ou do adapter da API): tem status HTTP ou o `error` que o interceptor monta. */
 function erroDaApi(error: unknown): boolean {
   const e = error as { response?: { status?: unknown }; error?: unknown } | null | undefined
@@ -58,6 +76,7 @@ function erroDaApi(error: unknown): boolean {
  * traria texto técnico, então vira a frase genérica; recusa do servidor usa o texto do tipo, se houver.
  */
 function textoDaRecusa(kind: OutboxKind, error: unknown): string {
+  if (isOutboxRefusal(error)) return error.message || SEM_ENVIO
   if (!erroDaApi(error)) return SEM_ENVIO
   const doTipo = failureMessages.get(kind)
   if (!doTipo) return mensagemDaApi(error, SEM_ENVIO)
