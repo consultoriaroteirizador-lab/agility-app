@@ -37,6 +37,8 @@ import {
   useSaveServiceDraft,
 } from '@/domain/agility/service/useCase';
 import { KEY_FORM_GROUPS } from '@/domain/queryKeys';
+import { runOrQueue, semInternet, uriNoAparelho } from '@/services/offline/runOrQueue';
+import { useQueueRouteAction } from '@/services/offline/useQueueRouteAction';
 import {
   clearParadaDraft,
   loadParadaDraft,
@@ -97,6 +99,11 @@ export interface PickupEvidence {
   receivedByRelationLabel?: string;
   signatureUrl?: string;
   photoUrls: string[];
+  /**
+   * Fotos da coleta que ainda não subiram (sem rede): a URI no aparelho, na ordem. Vão como arquivo na conclusão
+   * enfileirada (`pickupCompletion.photoProof`). Não entram no rascunho.
+   */
+  localPhotoUris?: string[];
   notes?: string;
 }
 
@@ -403,6 +410,7 @@ export function ParadaProvider({ children, serviceId, rotaId }: ParadaProviderPr
   // Check de linha na rota da família (fase 3C): a falha volta pelo checkLineAsync e vira toast
   const { checkLineAsync } = useCheckLine();
   const { showToast } = useToastService();
+  const queueRouteAction = useQueueRouteAction();
 
   // Hook para criar form group answers
   const createFormGroupAnswerMutation = useCreateFormGroupAnswer();
@@ -662,6 +670,21 @@ export function ParadaProvider({ children, serviceId, rotaId }: ParadaProviderPr
     if (!serviceId) return false;
     const serviceType = service?.serviceType ?? null;
 
+    // Sem rede (ou o check caiu por rede): vai para a fila com o corpo do check mais a linha e a família, e a
+    // marcação fica como em sucesso (o mesmo remendo do cache). A foto ainda no aparelho sempre vai pela fila,
+    // que a sobe antes de enviar: o PATCH online não sabe o que fazer com um arquivo local.
+    const fotoNoAparelho = uriNoAparelho(data.photoProof) ? data.photoProof : undefined;
+    const enfileirar = () => {
+      const { photoProof, ...semFoto } = data;
+      return queueRouteAction({
+        kind: 'LINE_CHECK',
+        routingId: rotaId,
+        serviceId,
+        payload: { ...(fotoNoAparelho ? semFoto : { ...semFoto, ...(photoProof ? { photoProof } : {}) }), lineId, family: lineRoute(serviceType) },
+        ...(fotoNoAparelho ? { localFiles: [{ field: 'photoProof' as const, uris: [fotoNoAparelho] }] } : {}),
+      });
+    };
+
     // Marca na hora e envia; na falha, desfaz só esta marcação e avisa por toast (fase 3C, C5).
     // Não espera a resposta: o modal de check fecha na hora, como antes.
     void runLineCheck({
@@ -679,12 +702,13 @@ export function ParadaProvider({ children, serviceId, rotaId }: ParadaProviderPr
       },
       marker: new Date().toISOString(),
       update: setLinesState,
-      send: () => checkLineAsync({ serviceId, serviceType, lineId, data }),
+      send: () =>
+        fotoNoAparelho ? enfileirar() : runOrQueue(() => checkLineAsync({ serviceId, serviceType, lineId, data }), enfileirar),
       notifyError: (message) => showToast({ message, type: 'error' }),
     });
 
     return true;
-  }, [serviceId, service?.serviceType, checkLineAsync, showToast, queryClient]);
+  }, [serviceId, service?.serviceType, checkLineAsync, showToast, queryClient, queueRouteAction, rotaId]);
 
   // Função para marcar check como completo
   const completeCheck = useCallback(() => {
@@ -707,6 +731,10 @@ export function ParadaProvider({ children, serviceId, rotaId }: ParadaProviderPr
     const photoUrls = (photos as { uri: string; __s3Url?: string }[])
       .map((p) => p.__s3Url ?? (p.uri.startsWith('http') ? p.uri : undefined))
       .filter((u): u is string => !!u);
+    // Sem rede a foto fica no aparelho: guarda a URI para a conclusão enfileirada não a perder.
+    const localPhotoUris = (photos as { uri: string; __s3Url?: string; __localUri?: string }[])
+      .filter((p) => !p.__s3Url && !p.uri.startsWith('http'))
+      .map((p) => p.__localUri ?? p.uri);
     const sigUrl = signature ?? undefined;
 
     setPickupEvidence({
@@ -717,6 +745,7 @@ export function ParadaProvider({ children, serviceId, rotaId }: ParadaProviderPr
       receivedByRelationLabel: recipient.relationLabel,
       signatureUrl: sigUrl,
       photoUrls,
+      ...(localPhotoUris.length > 0 ? { localPhotoUris } : {}),
       notes: observation || undefined,
     });
 
@@ -792,18 +821,23 @@ export function ParadaProvider({ children, serviceId, rotaId }: ParadaProviderPr
       })).filter(fa => fa.answers.length > 0);
 
       if (formAnswers.length > 0) {
-        await createFormGroupAnswerMutation.createFormGroupAnswer({
+        const answer = {
           formGroupId: fg.id,
           respondedAt: new Date().toISOString(),
           entityType: FormEntityType.SERVICE,
           entityId: service.id,
           formAnswers,
-        });
+        };
+        // Sem rede (ou caiu por rede): a resposta vai para a fila com o mesmo corpo e o wizard segue.
+        await runOrQueue(
+          () => createFormGroupAnswerMutation.createFormGroupAnswer(answer),
+          () => queueRouteAction({ kind: 'FORM_ANSWER', routingId: rotaId, serviceId: service.id, payload: { ...answer } }),
+        );
       }
     }
 
     setFormState(prev => ({ ...prev, formCompleted: true }));
-  }, [service?.id, formState.formGroups, formState.formAnswersMap, createFormGroupAnswerMutation]);
+  }, [service?.id, formState.formGroups, formState.formAnswersMap, createFormGroupAnswerMutation, queueRouteAction, rotaId]);
 
   // Auto-fetch form groups quando service carregar com formGroupIds
   useEffect(() => {
@@ -990,7 +1024,7 @@ export function ParadaProvider({ children, serviceId, rotaId }: ParadaProviderPr
 
     type MaybeUploadingAsset = ImagePicker.ImagePickerAsset & {
       __s3Url?: string;
-      __uploadStatus?: 'uploading' | 'uploaded' | 'failed';
+      __uploadStatus?: 'uploading' | 'uploaded' | 'failed' | 'offline';
       __localUri?: string;
     };
 
@@ -1000,6 +1034,8 @@ export function ParadaProvider({ children, serviceId, rotaId }: ParadaProviderPr
       if (p.__uploadStatus === 'uploading') return false;
       if (p.__uploadStatus === 'uploaded') return false;
       if (p.__uploadStatus === 'failed') return false; // requires manual retry via retryPhotoUpload
+      // Tirada sem rede: fica no aparelho até a finalização (sobe online ou vai na fila); não repete aqui.
+      if (p.__uploadStatus === 'offline') return false;
       if (inFlightUploadsRef.current.has(p.uri)) return false;
       return true;
     });
@@ -1008,6 +1044,17 @@ export function ParadaProvider({ children, serviceId, rotaId }: ParadaProviderPr
 
     // Mark them as uploading synchronously (single setPhotos call) so we don't re-enter.
     const markedUris = new Set(pending.map(p => p.uri));
+    // Sem rede nem tenta: a foto fica no aparelho, sem marca de erro. Nenhuma se perde.
+    if (semInternet()) {
+      setPhotos(prev =>
+        (prev as MaybeUploadingAsset[]).map(p =>
+          markedUris.has(p.uri)
+            ? ({ ...p, __localUri: p.uri, __uploadStatus: 'offline' } as unknown as ImagePicker.ImagePickerAsset)
+            : p,
+        ),
+      );
+      return;
+    }
     pending.forEach(p => inFlightUploadsRef.current.add(p.uri));
     setPhotos(prev =>
       (prev as MaybeUploadingAsset[]).map(p =>
@@ -1043,7 +1090,8 @@ export function ParadaProvider({ children, serviceId, rotaId }: ParadaProviderPr
           (prev as MaybeUploadingAsset[]).map(p => {
             const localKey = p.__localUri ?? p.uri;
             if (localKey !== asset.uri) return p;
-            return { ...p, __uploadStatus: 'failed', __localUri: localKey } as unknown as ImagePicker.ImagePickerAsset;
+            // Sem resposta do servidor (a rede caiu): fica no aparelho como as tiradas sem rede.
+            return { ...p, __uploadStatus: erroDeRede(err) ? 'offline' : 'failed', __localUri: localKey } as unknown as ImagePicker.ImagePickerAsset;
           }),
         );
       } finally {

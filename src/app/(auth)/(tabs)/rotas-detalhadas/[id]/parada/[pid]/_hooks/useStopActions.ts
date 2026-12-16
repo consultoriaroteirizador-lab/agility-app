@@ -3,13 +3,18 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 
+import { erroDeRede, mensagemDaApi } from '@/api/apiErrorMessage';
+import { offlineCodeBlock, type CodeRequirement } from '@/domain/agility/service/codeGate';
 import { ServiceStatus } from '@/domain/agility/service/dto/types';
+import { startAttendanceBody } from '@/domain/agility/service/startAttendanceBody';
 import {
     useStartService,
     useStartAttendance,
 } from '@/domain/agility/service/useCase';
 import { routeStopChangedKeys } from '@/domain/queryKeys';
 import { getCurrentCoords } from '@/services/location/getCurrentCoords';
+import { semInternet } from '@/services/offline/runOrQueue';
+import { useQueueRouteAction } from '@/services/offline/useQueueRouteAction';
 import { useToastService } from '@/services/Toast/useToast';
 
 
@@ -20,6 +25,11 @@ interface UseStopActionsParams {
     isServiceInProgress?: boolean;
     serviceStartDate?: string | null;
     onSuccess?: () => void;
+    /**
+     * O código de retirada desta parada (`resolveCodeRequirement(service, 'PICKUP')`). Só vale sem rede: decide se
+     * o código digitado pode ir para a fila (o servidor não está lá para conferir).
+     */
+    pickupGate?: CodeRequirement;
 }
 
 /** Argumentos opcionais do gate de código de retirada (T4). */
@@ -54,10 +64,12 @@ export const useStopActions = ({
     isServiceInProgress,
     serviceStartDate,
     onSuccess,
+    pickupGate,
 }: UseStopActionsParams): UseStopActionsReturn => {
     const router = useRouter();
     const queryClient = useQueryClient();
     const { showToast } = useToastService();
+    const queueRouteAction = useQueueRouteAction();
 
     const invalidateQueries = useCallback(() => {
         // Dispara o refetch em background e NÃO aguarda: a UI desbloqueia na hora.
@@ -98,12 +110,28 @@ export const useStopActions = ({
         }
     }, [serviceStatus]);
 
+    // Sem rede (ou a chamada caiu por rede): o "a caminho" vai para a fila e a tela segue como em sucesso; a
+    // projeção local já mostra a parada a caminho. Se nem a fila grava, volta o botão e avisa.
+    const enfileirarInicio = useCallback(async () => {
+        try {
+            await queueRouteAction({ kind: 'SERVICE_START', routingId: routeId, serviceId, payload: {} });
+            onSuccess?.();
+        } catch (error) {
+            setPendingStart(false);
+            showToast({ message: mensagemDaApi(error, 'Não foi possível iniciar o serviço. Tente novamente.'), type: 'error' });
+        }
+    }, [queueRouteAction, routeId, serviceId, onSuccess, showToast]);
+
     const { startService, isLoading: isStarting } = useStartService({
         onSuccess: async () => {
             await invalidateQueries();
             onSuccess?.();
         },
         onError: (error: any) => {
+            if (erroDeRede(error)) {
+                void enfileirarInicio();
+                return;
+            }
             // If service was already started, treat as success and continue
             const errorMessage = error?.error?.message || error?.message || ''
             if (
@@ -129,6 +157,8 @@ export const useStopActions = ({
             onSuccess?.();
         },
         onError: (error: any) => {
+            // Sem resposta do servidor: `handleStartAttendance` manda para a fila, sem toast de erro.
+            if (erroDeRede(error)) return;
             // Se já estava em atendimento, trata como sucesso e segue
             const errorMessage = error?.error?.message || error?.message || ''
             if (
@@ -148,10 +178,16 @@ export const useStopActions = ({
         },
     })
 
-    const handleStartService = useCallback(() => {
+    const iniciar = useCallback(() => {
         setPendingStart(true);
+        if (semInternet()) {
+            void enfileirarInicio();
+            return;
+        }
         startService(serviceId);
-    }, [startService, serviceId]);
+    }, [startService, serviceId, enfileirarInicio]);
+
+    const handleStartService = iniciar;
 
     const handleGoToLocation = useCallback(() => {
         // Check if service is already in progress
@@ -173,15 +209,14 @@ export const useStopActions = ({
             return;
         }
 
-        setPendingStart(true);
-        startService(serviceId);
+        iniciar();
     }, [
         isServiceInProgress,
         serviceStatus,
         serviceStartDate,
-        startService,
-        serviceId,
+        iniciar,
         invalidateQueries,
+        showToast,
     ]);
 
     const handleStartAttendance = useCallback(async (args?: StartAttendanceArgs): Promise<boolean> => {
@@ -211,10 +246,43 @@ export const useStopActions = ({
             setPendingAttendance(true);
             // Captura a referência de GPS de onde o motorista iniciou o atendimento (best-effort).
             const location = await getCurrentCoords();
+
+            // Sem rede (ou a chamada caiu por rede): a chegada vai para a fila com o mesmo corpo do
+            // start-attendance e o wizard segue (`true`). O código digitado só vai se a empresa deixa
+            // conferir sem rede e ele passa na conferência da forma; o motivo (bypass) segue liberado.
+            const enfileirarChegada = async (): Promise<boolean> => {
+                const bloqueio = args?.pickupCode && pickupGate ? offlineCodeBlock(pickupGate, args.pickupCode) : null;
+                if (bloqueio) {
+                    setPendingAttendance(false);
+                    showToast({ message: bloqueio, type: 'error' });
+                    return false;
+                }
+                try {
+                    await queueRouteAction({
+                        kind: 'SERVICE_ATTENDANCE',
+                        routingId: routeId,
+                        serviceId,
+                        payload: startAttendanceBody({ location, ...args }),
+                    });
+                } catch (error) {
+                    setPendingAttendance(false);
+                    showToast({ message: mensagemDaApi(error, 'Não foi possível iniciar o atendimento. Tente novamente.'), type: 'error' });
+                    return false;
+                }
+                onSuccess?.();
+                return true;
+            };
+
+            if (semInternet()) {
+                return await enfileirarChegada();
+            }
             try {
                 await startAttendanceAsync({ id: serviceId, location, ...args });
                 return true;
             } catch (error: any) {
+                if (erroDeRede(error)) {
+                    return await enfileirarChegada();
+                }
                 // Só "já em atendimento" é sucesso efetivo (idempotência). NÃO tratamos
                 // INTERNAL_ERROR/500 como sucesso aqui: num gate de código, um erro genérico
                 // do servidor durante a validação não pode fazer o wizard avançar sem que o
@@ -231,7 +299,7 @@ export const useStopActions = ({
         } finally {
             startingAttendanceRef.current = false;
         }
-    }, [serviceStatus, startAttendanceAsync, serviceId, invalidateQueries, onSuccess, showToast]);
+    }, [serviceStatus, startAttendanceAsync, serviceId, routeId, invalidateQueries, onSuccess, showToast, pickupGate, queueRouteAction]);
 
     // Quick-fail agora roteia pro picker de motivos do catálogo (tela insucesso) em
     // vez de disparar a mutation direto com FailureReason.OTHER hardcoded.

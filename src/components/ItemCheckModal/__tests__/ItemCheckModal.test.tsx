@@ -4,10 +4,14 @@
 import React from 'react';
 
 import { ThemeProvider } from '@shopify/restyle';
+import { onlineManager } from '@tanstack/react-query';
 import TestRenderer, { act } from 'react-test-renderer';
 
 import type { ServiceLine } from '@/domain/agility/service/dto/response/service-line.response';
 import { theme } from '@/theme';
+
+
+import { ItemCheckModal } from '../ItemCheckModal';
 
 jest.mock('react-native-webview', () => ({ WebView: () => null }));
 jest.mock('@react-native-async-storage/async-storage', () =>
@@ -23,7 +27,10 @@ jest.mock('@expo/vector-icons', () => ({ Ionicons: () => null, MaterialIcons: ()
 jest.mock('@/components/Input/Input', () => ({ Input: () => null }));
 jest.mock('@/hooks/useAppSafeArea', () => ({ useAppSafeArea: () => ({ top: 20, bottom: 20 }) }));
 
-import { ItemCheckModal } from '../ItemCheckModal';
+const mockUploadFoto = jest.fn();
+jest.mock('@/domain/agility/service/serviceUploadUtils', () => ({
+    uploadMultipleServicePhotos: (...a: unknown[]) => mockUploadFoto(...a),
+}));
 
 const linha = (over: Partial<ServiceLine>): ServiceLine =>
     ({ id: 'l', material: 'MODEM A', quantity: 1, status: 'PENDING', createdAt: '', updatedAt: '', ...over }) as ServiceLine;
@@ -95,4 +102,56 @@ it('o modal do check mostra o compartimento do item quando ele vem', () => {
     });
     expect(temTexto(tree, 'Compartimento 2')).toBe(true);
     expect(temTexto(render(linha({})), 'Compartimento 2')).toBe(false);
+});
+
+describe('foto da avaria sem rede (Task 11)', () => {
+    afterEach(() => {
+        onlineManager.setOnline(true);
+        mockUploadFoto.mockReset();
+    });
+
+    function renderComConfirm() {
+        const onConfirm = jest.fn();
+        let tree!: TestRenderer.ReactTestRenderer;
+        act(() => {
+            tree = TestRenderer.create(
+                <ThemeProvider theme={theme}>
+                    <ItemCheckModal visible item={linha({})} onClose={jest.fn()} onConfirm={onConfirm} serviceId="s1" />
+                </ThemeProvider>,
+            );
+        });
+        return { tree, onConfirm };
+    }
+
+    const escolherFoto = async (t: TestRenderer.ReactTestRenderer, uri: string) => {
+        const picker = t.root.findAll((n) => typeof n.props.onPhotosChange === 'function')[0];
+        await act(async () => {
+            await picker.props.onPhotosChange([{ uri, width: 1, height: 1 }]);
+        });
+    };
+
+    it('offline: a foto fica no aparelho e o Danificado confirma com a URI local (a fila sobe depois)', async () => {
+        onlineManager.setOnline(false);
+        const { tree, onConfirm } = renderComConfirm();
+        escolher(tree, 'Danificado');
+
+        await escolherFoto(tree, 'file:///fotos/dano.jpg');
+
+        expect(mockUploadFoto).not.toHaveBeenCalled();
+        expect(botaoConfirmar(tree).props.disabled).toBeFalsy();
+        act(() => botaoConfirmar(tree).props.onPress());
+        expect(onConfirm).toHaveBeenCalledWith(expect.objectContaining({ status: 'DAMAGED', photoProof: 'file:///fotos/dano.jpg' }));
+    });
+
+    it('a rede cai no upload: a foto fica no aparelho em vez de sumir', async () => {
+        mockUploadFoto.mockRejectedValue({ error: { code: 'AU-000' } });
+        const { tree, onConfirm } = renderComConfirm();
+        escolher(tree, 'Danificado');
+
+        await escolherFoto(tree, 'file:///fotos/dano2.jpg');
+
+        expect(botaoConfirmar(tree).props.disabled).toBeFalsy();
+        act(() => botaoConfirmar(tree).props.onPress());
+        expect(onConfirm).toHaveBeenCalledWith(expect.objectContaining({ photoProof: 'file:///fotos/dano2.jpg' }));
+    });
 });

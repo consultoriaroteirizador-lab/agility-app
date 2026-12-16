@@ -278,8 +278,9 @@ export function RotaProvider({ children, routeId }: RotaProviderProps) {
         },
         onRouteCompleted: async () => {
             console.log('[RotaContext] Rota concluída com sucesso')
-            // Invalidar queries de rotas para recarregar a lista na tela principal
-            await queryClient.invalidateQueries({ queryKey: [KEY_ROUTINGS] })
+            // Invalidar queries de rotas para recarregar a lista na tela principal. Sem esperar: sem rede
+            // (conclusão na fila) o refetch pausa e a promessa só voltaria com a rede, travando a saída.
+            void queryClient.invalidateQueries({ queryKey: [KEY_ROUTINGS] })
             router.replace('/(auth)/(tabs)')
         },
     })

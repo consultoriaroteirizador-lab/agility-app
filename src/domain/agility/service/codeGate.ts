@@ -28,6 +28,22 @@ export function codeLooksValid(code: string): boolean {
     return false
 }
 
+/** Sem rede, com a conferência offline desligada pela empresa: o código só vale conferido pelo servidor. */
+export const CODE_NEEDS_CONNECTION = 'Esta parada exige conexão para conferir o código.'
+/** Sem rede, com a conferência offline ligada: o código digitado não passa na conferência da forma. */
+export const CODE_INVALID_OFFLINE = 'Código inválido, confira com o cliente.'
+
+/**
+ * Sem rede, o servidor não confere o código: decide se o código DIGITADO pode seguir para a fila.
+ * Devolve a frase que barra, ou `null` quando pode seguir. O bypass com motivo (quando a empresa permite) não
+ * passa por aqui: quem chama só pergunta quando o motorista está usando o código.
+ */
+export function offlineCodeBlock(requirement: CodeRequirement, code: string): string | null {
+    if (!requirement.required) return null
+    if (!requirement.allowOfflineCheck) return CODE_NEEDS_CONNECTION
+    return codeLooksValid(code.trim()) ? null : CODE_INVALID_OFFLINE
+}
+
 /**
  * Mapa tipo→checkpoint (autoritativo, definido pelo backend):
  * - PICKUP e TRANSFER têm checkpoint de retirada.

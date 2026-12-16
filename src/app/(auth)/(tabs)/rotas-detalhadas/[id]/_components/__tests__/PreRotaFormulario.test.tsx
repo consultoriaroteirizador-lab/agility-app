@@ -1,5 +1,6 @@
 import React from 'react';
 
+import { onlineManager } from '@tanstack/react-query';
 import TestRenderer, { act } from 'react-test-renderer';
 
 import { PreRotaFormulario } from '../PreRotaFormulario';
@@ -59,6 +60,9 @@ jest.mock('@/domain/agility/form-group-answer/useCase/useCreateFormGroupAnswer',
     useCreateFormGroupAnswer: () => ({ createFormGroupAnswer: mockCreateAnswer, isLoading: false }),
 }));
 
+const mockQueue = jest.fn();
+jest.mock('@/services/offline/useQueueRouteAction', () => ({ useQueueRouteAction: () => mockQueue }));
+
 const render = () => {
     act(() => {
         TestRenderer.create(<PreRotaFormulario routeId="r-1" />);
@@ -71,7 +75,10 @@ beforeEach(() => {
     mockInputs = {};
     mockRouting = { id: 'r-1', preRouteForm: { formGroupId: 'fg-1', formGroupName: 'Saída', status: 'PENDING' } };
     mockCreateAnswer.mockResolvedValue({});
+    mockQueue.mockResolvedValue(undefined);
 });
+
+afterEach(() => onlineManager.setOnline(true));
 
 describe('PreRotaFormulario (item 14)', () => {
     it('obrigatória vazia trava o envio', () => {
@@ -126,5 +133,63 @@ describe('PreRotaFormulario (item 14)', () => {
         act(() => mockButtons['Iniciar rota'].onPress());
         expect(mockStart).toHaveBeenCalledWith('r-1');
         expect(mockCreateAnswer).not.toHaveBeenCalled();
+    });
+});
+
+describe('PreRotaFormulario sem rede (Task 11)', () => {
+    const ERRO_DE_REDE = { success: false, error: { message: 'Sem conexão', code: 'AU-000' } };
+    const FORM_ANSWER = {
+        kind: 'FORM_ANSWER',
+        routingId: 'r-1',
+        payload: {
+            formGroupId: 'fg-1',
+            respondedAt: expect.any(String),
+            entityType: 'ROUTING',
+            entityId: 'r-1',
+            formAnswers: [{ formId: 'f-1', answers: [{ questionId: 'q-1', value: 'Sim' }] }],
+        },
+    };
+    const ROUTING_START = { kind: 'ROUTING_START', routingId: 'r-1', payload: {} };
+
+    const enviar = async () => {
+        render();
+        act(() => mockInputs['q-1']('q-1', 'Sim'));
+        await act(async () => {
+            await mockButtons['Enviar e iniciar rota'].onPress();
+        });
+    };
+
+    it('offline: a resposta e o início entram na fila em sequência (FORM_ANSWER, depois ROUTING_START) e volta', async () => {
+        onlineManager.setOnline(false);
+
+        await enviar();
+
+        expect(mockCreateAnswer).not.toHaveBeenCalled();
+        expect(mockStart).not.toHaveBeenCalled();
+        expect(mockQueue.mock.calls).toEqual([[FORM_ANSWER], [ROUTING_START]]);
+        expect(mockBack).toHaveBeenCalled();
+    });
+
+    it('online, a resposta cai por rede: as duas vão para a fila e o início online não é tentado antes da resposta', async () => {
+        mockCreateAnswer.mockRejectedValue(ERRO_DE_REDE);
+
+        await enviar();
+
+        expect(mockStart).not.toHaveBeenCalled();
+        expect(mockQueue.mock.calls).toEqual([[FORM_ANSWER], [ROUTING_START]]);
+        expect(mockShowToast).not.toHaveBeenCalled();
+        expect(mockBack).toHaveBeenCalled();
+    });
+
+    it('online, a resposta grava e o início cai por rede: só o início vai para a fila', async () => {
+        mockStart.mockImplementation(() => startOptions.onError(ERRO_DE_REDE));
+
+        await enviar();
+        await act(async () => {});
+
+        expect(mockCreateAnswer).toHaveBeenCalled();
+        expect(mockQueue.mock.calls).toEqual([[ROUTING_START]]);
+        expect(mockShowToast).not.toHaveBeenCalled();
+        expect(mockBack).toHaveBeenCalled();
     });
 });

@@ -25,7 +25,7 @@
  */
 import React from 'react';
 
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import TestRenderer, { act } from 'react-test-renderer';
 
 import type { CompletionRequirements, FlowCompletionRequirements } from '@/domain/agility/company/completionRequirements';
@@ -65,10 +65,18 @@ jest.mock('@/services/modalError/useModalErrorService', () => ({ useModalErrorSe
 
 // `handleFinalizar` sobe fotos/assinatura e le GPS antes de montar o payload —
 // nenhum dos tres precisa (nem pode, sem NativeModules) rodar de verdade aqui.
+const mockUploadPhotos = jest.fn().mockResolvedValue([]);
+const mockUploadSignature = jest.fn().mockResolvedValue(null);
+const mockBase64ToTempFile = jest.fn();
 jest.mock('@/domain/agility/service/serviceUploadUtils', () => ({
-    uploadMultipleServicePhotos: jest.fn().mockResolvedValue([]),
-    uploadBase64Signature: jest.fn().mockResolvedValue(null),
+    uploadMultipleServicePhotos: (...a: unknown[]) => mockUploadPhotos(...a),
+    uploadBase64Signature: (...a: unknown[]) => mockUploadSignature(...a),
+    base64ToTempFile: (...a: unknown[]) => mockBase64ToTempFile(...a),
 }));
+
+const mockEnqueue = jest.fn();
+jest.mock('@/services/offline/routeActions', () => ({ enqueueRouteAction: (...a: unknown[]) => mockEnqueue(...a) }));
+jest.mock('@/services/outbox/useOutboxSync', () => ({ useOutboxOwner: () => 'tenant-1:driver-1' }));
 
 jest.mock('@/services/location/getCurrentCoords', () => ({
     getCurrentCoords: jest.fn().mockResolvedValue(undefined),
@@ -129,6 +137,7 @@ interface ParadaOverrides {
         receivedByRelationLabel?: string;
         signatureUrl?: string;
         photoUrls: string[];
+        localPhotoUris?: string[];
         notes?: string;
     } | null;
     /** O pedido tem formulario proprio vinculado (`service.formGroupIds`). */
@@ -137,6 +146,9 @@ interface ParadaOverrides {
     service?: Record<string, unknown> | null;
     paymentAmount?: string;
     paymentMethod?: string | null;
+    deliveryCode?: string;
+    bypassReasonCode?: string | null;
+    observation?: string;
 }
 
 /** Contexto mínimo que `useServiceCompletion` + `useServiceUpload` precisam. */
@@ -146,7 +158,7 @@ function makeParadaContext(overrides: ParadaOverrides = {}) {
         serviceId: 'service-1',
         rotaId: 'rota-1',
         recipient: overrides.recipient ?? null,
-        observation: '',
+        observation: overrides.observation ?? '',
         checklist: {},
         finalizing: false,
         setFinalizing: jest.fn(),
@@ -156,8 +168,8 @@ function makeParadaContext(overrides: ParadaOverrides = {}) {
         paymentAmount: overrides.paymentAmount ?? '',
         paymentMethod: overrides.paymentMethod ?? null,
         pickupEvidence: overrides.pickupEvidence ?? null,
-        deliveryCode: '',
-        bypassReasonCode: null,
+        deliveryCode: overrides.deliveryCode ?? '',
+        bypassReasonCode: overrides.bypassReasonCode ?? null,
         bypassReasonText: '',
         completionRequirements: overrides.completionRequirements ?? ALL_REQUIRED,
         // Default false: pedido SEM formulario proprio, o caso comum. Os testes que
@@ -644,6 +656,181 @@ describe('useServiceCompletion — regra unica de conclusao', () => {
             expect(
                 queryClient.getQueryState([KEY_FINANCE, 'payments', 'infinite', { startDate: '2026-09-01' }])?.isInvalidated,
             ).toBe(true);
+            // Sem isto o timer de gc (5 min) segura o jest rodando este arquivo sozinho.
+            queryClient.clear();
         });
+    });
+});
+
+describe('useServiceCompletion — sem internet a conclusão vai para a fila (Task 11)', () => {
+    const SERVICE = {
+        id: 'service-1',
+        serviceType: 'DELIVERY',
+        status: 'IN_ATTENDANCE',
+        updatedAt: '2026-12-16T10:00:00.000Z',
+        confirmationCode: { requirePickupCode: false, requireDeliveryCode: true, allowCodeBypass: true, allowOfflineCheck: true },
+    };
+    const COMPLETO = {
+        recipient: { tipo: 'cliente', nome: 'Fulano', tipoDocumento: 'CPF', numeroDocumento: '12345678900' },
+        signature: 'data:image/png;base64,abc',
+        photos: [
+            { uri: 'file://ja-subiu.jpg', __s3Url: 'services/k0.jpg', __uploadStatus: 'uploaded' },
+            { uri: 'file://local-1.jpg', __localUri: 'file://local-1.jpg', __uploadStatus: 'offline' },
+            { uri: 'file://local-2.jpg', __localUri: 'file://local-2.jpg', __uploadStatus: 'offline' },
+        ],
+        service: SERVICE,
+        deliveryCode: '57240',
+        observation: 'Deixado na portaria',
+    };
+
+    let queryClient: QueryClient;
+    beforeEach(() => {
+        // Mutations como no app (`_layout.tsx`): sem rede falham na hora em vez de pausar.
+        queryClient = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity, retry: false }, mutations: { networkMode: 'always' } } });
+        queryClient.setQueryData(['services', 'service-1'], { result: SERVICE });
+        mockEnqueue.mockResolvedValue(undefined);
+        mockBase64ToTempFile.mockResolvedValue('file:///cache/assinatura.png');
+        mockUploadPhotos.mockClear();
+        mockUploadSignature.mockClear();
+    });
+    afterEach(() => {
+        onlineManager.setOnline(true);
+        queryClient.clear();
+        mockedUseParada.mockReset();
+        mockCompleteServiceWithDetailsAsync.mockReset();
+        mockShowToast.mockReset();
+        mockEnqueue.mockReset();
+        mockUploadPhotos.mockClear();
+        mockUploadSignature.mockClear();
+        mockBase64ToTempFile.mockReset();
+    });
+
+    async function finalizar(ctx: ReturnType<typeof makeParadaContext>) {
+        mockedUseParada.mockReturnValue(ctx);
+        const result = runHook('entrega', queryClient);
+        await act(async () => {
+            await result.handleFinalizar();
+        });
+    }
+
+    it('offline: "Finalizar" enfileira SERVICE_COMPLETION com fotos e assinatura em localFiles, sem subir nada, e mostra o sucesso', async () => {
+        onlineManager.setOnline(false);
+        const ctx = makeParadaContext(COMPLETO);
+
+        await finalizar(ctx);
+
+        expect(mockCompleteServiceWithDetailsAsync).not.toHaveBeenCalled();
+        expect(mockUploadPhotos).not.toHaveBeenCalled();
+        expect(mockUploadSignature).not.toHaveBeenCalled();
+        expect(mockEnqueue).toHaveBeenCalledTimes(1);
+        const [qc, input, owner] = mockEnqueue.mock.calls[0];
+        expect(qc).toBe(queryClient);
+        expect(owner).toBe('tenant-1:driver-1');
+        expect(input).toEqual({
+            kind: 'SERVICE_COMPLETION',
+            routingId: 'rota-1',
+            serviceId: 'service-1',
+            baseUpdatedAt: '2026-12-16T10:00:00.000Z',
+            payload: {
+                notes: 'Deixado na portaria',
+                receivedBy: 'Fulano',
+                receivedByDocumentType: 'CPF',
+                receivedByDocument: '12345678900',
+                photoProof: 'services/k0.jpg',
+                deliveryCode: '57240',
+            },
+            localFiles: [
+                { field: 'photoProof', uris: ['file://local-1.jpg', 'file://local-2.jpg'] },
+                { field: 'customerSignature', uris: ['file:///cache/assinatura.png'] },
+            ],
+        });
+        expect(mockBase64ToTempFile).toHaveBeenCalledWith('data:image/png;base64,abc', expect.stringMatching(/\.png$/));
+        expect(ctx.setShowSuccess).toHaveBeenCalledWith(true);
+        expect(mockShowToast).not.toHaveBeenCalled();
+    });
+
+    it('online, mas a conclusão falha por rede: enfileira e segue como em sucesso, sem toast de erro', async () => {
+        mockCompleteServiceWithDetailsAsync.mockRejectedValue({ success: false, error: { message: 'Sem conexão', code: 'AU-000' } });
+        const ctx = makeParadaContext({ ...COMPLETO, signature: 'services/assinatura.png' });
+
+        await finalizar(ctx);
+
+        expect(mockCompleteServiceWithDetailsAsync).toHaveBeenCalledTimes(1);
+        expect(mockEnqueue).toHaveBeenCalledWith(
+            queryClient,
+            expect.objectContaining({
+                kind: 'SERVICE_COMPLETION',
+                payload: expect.objectContaining({ customerSignature: 'services/assinatura.png', photoProof: 'services/k0.jpg' }),
+                localFiles: [{ field: 'photoProof', uris: ['file://local-1.jpg', 'file://local-2.jpg'] }],
+            }),
+            'tenant-1:driver-1',
+        );
+        expect(ctx.setShowSuccess).toHaveBeenCalledWith(true);
+        expect(mockShowToast).not.toHaveBeenCalled();
+    });
+
+    it('online, recusa do servidor (4xx): não enfileira e mostra a frase do back', async () => {
+        mockCompleteServiceWithDetailsAsync.mockRejectedValue({ success: false, error: { message: 'Pedido cancelado', code: 'X' }, response: { status: 409 } });
+        const ctx = makeParadaContext({ ...COMPLETO, signature: 'services/assinatura.png' });
+
+        await finalizar(ctx);
+
+        expect(mockEnqueue).not.toHaveBeenCalled();
+        expect(ctx.setShowSuccess).not.toHaveBeenCalled();
+        expect(mockShowToast).toHaveBeenCalledWith({ message: 'Pedido cancelado', type: 'error' });
+    });
+
+    it('código de entrega com a conferência offline desligada: offline bloqueia', async () => {
+        onlineManager.setOnline(false);
+        const service = { ...SERVICE, confirmationCode: { ...SERVICE.confirmationCode, allowOfflineCheck: false } };
+        const ctx = makeParadaContext({ ...COMPLETO, service });
+
+        await finalizar(ctx);
+
+        expect(mockEnqueue).not.toHaveBeenCalled();
+        expect(ctx.setShowSuccess).not.toHaveBeenCalled();
+        expect(mockShowToast).toHaveBeenCalledWith({ message: 'Esta parada exige conexão para conferir o código.', type: 'error' });
+    });
+
+    it('código de entrega dispensado por motivo: offline segue mesmo com a conferência desligada', async () => {
+        onlineManager.setOnline(false);
+        const service = { ...SERVICE, confirmationCode: { ...SERVICE.confirmationCode, allowOfflineCheck: false } };
+        const ctx = makeParadaContext({ ...COMPLETO, service, deliveryCode: '', bypassReasonCode: 'CLIENTE_AUSENTE' });
+
+        await finalizar(ctx);
+
+        expect(mockEnqueue).toHaveBeenCalledWith(
+            queryClient,
+            expect.objectContaining({ payload: expect.objectContaining({ reasonCode: 'CLIENTE_AUSENTE' }) }),
+            'tenant-1:driver-1',
+        );
+    });
+
+    it('TRANSFER offline: fotos e assinatura da coleta na origem vão em pickupCompletion.*', async () => {
+        onlineManager.setOnline(false);
+        mockBase64ToTempFile.mockImplementation(async (b64: string) =>
+            b64.includes('origem') ? 'file:///cache/assinatura-origem.png' : 'file:///cache/assinatura.png',
+        );
+        const ctx = makeParadaContext({
+            ...COMPLETO,
+            service: { ...SERVICE, serviceType: 'TRANSFER' },
+            pickupEvidence: {
+                receivedBy: 'Beltrano',
+                signatureUrl: 'data:image/png;base64,origem',
+                photoUrls: ['services/origem-0.jpg'],
+                localPhotoUris: ['file://origem-1.jpg'],
+            },
+        });
+
+        await finalizar(ctx);
+
+        const input = mockEnqueue.mock.calls[0][1];
+        expect(input.payload.pickupCompletion).toEqual({ receivedBy: 'Beltrano', photoProof: 'services/origem-0.jpg' });
+        expect(input.localFiles).toEqual([
+            { field: 'photoProof', uris: ['file://local-1.jpg', 'file://local-2.jpg'] },
+            { field: 'customerSignature', uris: ['file:///cache/assinatura.png'] },
+            { field: 'pickupCompletion.photoProof', uris: ['file://origem-1.jpg'] },
+            { field: 'pickupCompletion.customerSignature', uris: ['file:///cache/assinatura-origem.png'] },
+        ]);
     });
 });

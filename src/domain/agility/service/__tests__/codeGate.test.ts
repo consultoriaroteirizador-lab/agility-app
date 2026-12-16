@@ -1,4 +1,4 @@
-import { resolveCodeRequirement } from '../codeGate'
+import { CODE_INVALID_OFFLINE, CODE_NEEDS_CONNECTION, offlineCodeBlock, resolveCodeRequirement } from '../codeGate'
 import type { ServiceResponse } from '../dto/response/service.response'
 import { ServiceType } from '../dto/types'
 
@@ -195,5 +195,28 @@ describe('resolveCodeRequirement', () => {
             expect(resolveCodeRequirement(s, 'PICKUP')).toEqual({ required: false, allowBypass: false, allowOfflineCheck: false })
             expect(resolveCodeRequirement(s, 'DELIVERY')).toEqual({ required: false, allowBypass: false, allowOfflineCheck: false })
         })
+    })
+})
+
+describe('offlineCodeBlock (sem rede, o servidor não confere o código)', () => {
+    const gate = (allowOfflineCheck: boolean, required = true) => ({ required, allowBypass: true, allowOfflineCheck })
+
+    it('conferência offline desligada: bloqueia qualquer código', () => {
+        expect(offlineCodeBlock(gate(false), '57240')).toBe(CODE_NEEDS_CONNECTION)
+        expect(CODE_NEEDS_CONNECTION).toBe('Esta parada exige conexão para conferir o código.')
+    })
+
+    it('conferência offline ligada: 5 dígitos com verificador errado bloqueia', () => {
+        expect(offlineCodeBlock(gate(true), '57241')).toBe(CODE_INVALID_OFFLINE)
+        expect(CODE_INVALID_OFFLINE).toBe('Código inválido, confira com o cliente.')
+    })
+
+    it('conferência offline ligada: 5 dígitos válidos e 4 dígitos legados passam', () => {
+        expect(offlineCodeBlock(gate(true), '57240')).toBeNull()
+        expect(offlineCodeBlock(gate(true), ' 1234 ')).toBeNull()
+    })
+
+    it('código não exigido: nada a barrar', () => {
+        expect(offlineCodeBlock(gate(false, false), '')).toBeNull()
     })
 })

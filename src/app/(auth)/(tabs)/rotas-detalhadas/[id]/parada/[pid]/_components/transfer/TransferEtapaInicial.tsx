@@ -5,7 +5,8 @@ import { router } from 'expo-router';
 import { Box, Button, ScreenBase, Text } from '@/components';
 import { ButtonBack } from '@/components/Button/ButtonBack';
 import { formatAddressFull, formatAddressStreetNumber } from '@/domain/agility/address/dto';
-import { codeLooksValid, resolveCodeRequirement } from '@/domain/agility/service/codeGate';
+import { codeLooksValid, offlineCodeBlock, resolveCodeRequirement } from '@/domain/agility/service/codeGate';
+import { semInternet } from '@/services/offline/runOrQueue';
 import { useToastService } from '@/services/Toast/useToast';
 import { measure } from '@/theme';
 
@@ -50,6 +51,7 @@ export function TransferEtapaInicial() {
         serviceStatus: service?.status,
         isServiceInProgress: service?.status === 'IN_PROGRESS',
         serviceStartDate: service?.startDate ? String(service.startDate) : null,
+        pickupGate,
     });
 
     const nomeCliente = service?.fantasyName || service?.responsible || 'Cliente';
@@ -77,6 +79,13 @@ export function TransferEtapaInicial() {
         if (isPickup && !isServiceStarted) {
             if (pickupGate.required) {
                 const pickupCodeFilled = codeLooksValid(pickupCode.trim());
+                // Sem rede o servidor não confere o código: a empresa decide se a forma basta (Task 11).
+                const usandoMotivo = !pickupCodeFilled && pickupGate.allowBypass && pickupBypassValid;
+                const bloqueioSemRede = !usandoMotivo && semInternet() ? offlineCodeBlock(pickupGate, pickupCode) : null;
+                if (bloqueioSemRede) {
+                    showToast({ message: bloqueioSemRede, type: 'error' });
+                    return;
+                }
                 const pending = !pickupCodeFilled && !(pickupGate.allowBypass && pickupBypassValid);
                 if (pending) {
                     showToast({ message: 'Informe o código de retirada ou o motivo.', type: 'error' });
@@ -104,8 +113,7 @@ export function TransferEtapaInicial() {
         showToast,
         isPickup,
         isServiceStarted,
-        pickupGate.required,
-        pickupGate.allowBypass,
+        pickupGate,
         pickupCode,
         pickupBypassValid,
         pickupBypassReasonCode,

@@ -6,11 +6,14 @@ import React from 'react';
 import { KeyboardAvoidingView, Modal } from 'react-native';
 
 import { ThemeProvider } from '@shopify/restyle';
+import { onlineManager } from '@tanstack/react-query';
 import TestRenderer, { act } from 'react-test-renderer';
 
 import { Toast } from '@/components/Toast/Toast';
 import type { ServiceLine } from '@/domain/agility/service/dto/response/service-line.response';
 import { theme } from '@/theme';
+
+import { SWAP_FALLBACK_MESSAGE, SWAP_SUCCESS_MESSAGE, TrocarEquipamentoModal } from '../TrocarEquipamentoModal';
 
 jest.mock('react-native-webview', () => ({ WebView: () => null }));
 jest.mock('@react-native-async-storage/async-storage', () =>
@@ -39,8 +42,6 @@ const mockLookup = jest.fn();
 jest.mock('@/domain/agility/service/serviceService', () => ({
     serviceService: { lookupEquipment: (...a: unknown[]) => mockLookup(...a) },
 }));
-
-import { SWAP_FALLBACK_MESSAGE, SWAP_SUCCESS_MESSAGE, TrocarEquipamentoModal } from '../TrocarEquipamentoModal';
 
 type Arvore = TestRenderer.ReactTestRenderer;
 
@@ -530,5 +531,33 @@ describe('TrocarEquipamentoModal (fase 3D)', () => {
         await registrar(t);
         expect(mockSwap).toHaveBeenCalledTimes(2);
         expect(onClose).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe('TrocarEquipamentoModal sem rede (Task 11)', () => {
+    afterEach(() => onlineManager.setOnline(true));
+
+    it('offline: consultar o código avisa "Disponível só com internet." e não chama a API', async () => {
+        const t = render([A]);
+        onlineManager.setOnline(false);
+
+        digitar(t, 'Código *', 'MOD-NOVO');
+        await sairDoCodigo(t);
+
+        expect(mockLookup).not.toHaveBeenCalled();
+        expect(mockShowToast).toHaveBeenCalledWith({ message: 'Disponível só com internet.', type: 'error' });
+    });
+
+    it('offline: registrar a troca avisa e não chama a API', async () => {
+        const t = render([A]);
+        onlineManager.setOnline(false);
+
+        digitar(t, 'Código *', 'MOD-NOVO');
+        await registrar(t);
+
+        expect(mockSwap).not.toHaveBeenCalled();
+        expect(mockLookup).not.toHaveBeenCalled();
+        expect(mockShowToast).toHaveBeenCalledWith({ message: 'Disponível só com internet.', type: 'error' });
+        expect(onClose).not.toHaveBeenCalled();
     });
 });

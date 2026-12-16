@@ -26,6 +26,7 @@ import { payloadDeAceite, useAcceptRouting, useFindBroadcastingRoutings } from '
 import { useAppSafeArea } from '@/hooks';
 import { useAuthCredentialsService } from '@/services/authCredentials/useAuthCredentialsService';
 import { KEY_OFERTAS, desfechoDoAceite } from '@/services/offer/acceptOfferError';
+import { avisarSeSemInternet } from '@/services/offline/runOrQueue';
 import { useToastService } from '@/services/Toast/useToast';
 import { measure } from '@/theme';
 
@@ -205,6 +206,8 @@ export function OfferAlertProvider({ children }: { children: React.ReactNode }) 
 
   const onAceitar = useCallback(async () => {
     if (!current) return;
+    // O aceite precisa do servidor na hora: sem rede não tenta, e a oferta continua na fila do popup.
+    if (avisarSeSemInternet(showToast)) return;
     const offerId = current.id;
     try {
       await acceptRoutingAsync({

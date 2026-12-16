@@ -2,19 +2,30 @@ import { useCallback, useEffect, useMemo, useRef } from 'react';
 
 import { useQueryClient } from '@tanstack/react-query';
 
-import { mensagemDaApi } from '@/api/apiErrorMessage';
+import { erroDeRede, mensagemDaApi } from '@/api/apiErrorMessage';
 import { requirementsForServiceType, ServiceFlowType } from '@/domain/agility/company/completionRequirements';
+import { offlineCodeBlock, resolveCodeRequirement } from '@/domain/agility/service/codeGate';
 import type { ServiceCompletionDetailsRequest } from '@/domain/agility/service/dto/request/service-completion-details.request';
+import { base64ToTempFile } from '@/domain/agility/service/serviceUploadUtils';
 import { useCompleteServiceWithDetails } from '@/domain/agility/service/useCase';
 import { moneyChangedKeys, routeStopChangedKeys } from '@/domain/queryKeys';
 import { getCurrentCoords } from '@/services/location/getCurrentCoords';
+import type { RouteActionFileField } from '@/services/offline/routeActions';
+import { semInternet } from '@/services/offline/runOrQueue';
+import { useQueueRouteAction } from '@/services/offline/useQueueRouteAction';
 import { useToastService } from '@/services/Toast/useToast';
 import { parseBRLToCents } from '@/utils/parseCurrency';
 
 import { useParada } from '../_context/ParadaContext';
 import { validateCompletion } from '../_utils/completionValidation';
 
-import { useServiceUpload } from './useServiceUpload';
+import { useServiceUpload, type PhotoAsset } from './useServiceUpload';
+
+const isBase64 = (value: string | null | undefined): value is string => !!value && value.startsWith('data:');
+
+/** A chave da foto que já subiu; `undefined` para a que ainda está só no aparelho. */
+const chaveDaFoto = (p: PhotoAsset): string | undefined =>
+    p.__s3Url ?? (p.uri.startsWith('http://') || p.uri.startsWith('https://') ? p.uri : undefined);
 
 /**
  * Hook para gerenciar a finalização do serviço
@@ -56,6 +67,7 @@ export function useServiceCompletion(serviceType: ServiceFlowType) {
         hasFormGroups,
     } = useParada();
     const { showToast } = useToastService();
+    const queueRouteAction = useQueueRouteAction();
 
     const { uploadPhotos, uploadSignature, signature } = useServiceUpload();
 
@@ -176,12 +188,30 @@ export function useServiceCompletion(serviceType: ServiceFlowType) {
                 return;
             }
 
+            // Sem rede o servidor não confere o código de entrega: a empresa decide se a forma basta.
+            // Conferido aqui e de novo no enfileiramento (a rede pode cair no meio do envio).
+            const deliveryGate = resolveCodeRequirement(service, 'DELIVERY');
+            const bloqueioDoCodigo = () =>
+                deliveryCode?.trim() ? offlineCodeBlock(deliveryGate, deliveryCode) : null;
+            const offline = semInternet();
+            if (offline && bloqueioDoCodigo()) {
+                showToast({ message: bloqueioDoCodigo()!, type: 'error' });
+                finalizingRef.current = false;
+                return;
+            }
+
             setFinalizing(true);
 
             // Upload de fotos e assinatura em PARALELO (são independentes). Ambos são
             // idempotentes: como o upload já acontece em background ao capturar a mídia,
             // aqui normalmente retornam de imediato as URLs já enviadas.
-            const [photoUrls, signatureUrl] = await Promise.all([
+            // Sem rede não sobe nada: as que já subiram vão pela chave e o resto vai do aparelho para a fila.
+            const [photoUrls, signatureUrl] = offline
+                ? [
+                    (photos as PhotoAsset[]).map(chaveDaFoto).filter((k): k is string => !!k),
+                    signature && !isBase64(signature) ? signature : null,
+                ]
+                : await Promise.all([
                 uploadPhotos().catch((photoError) => {
                     console.error('[useServiceCompletion] Erro no upload de photos (continuando sem fotos):', photoError);
                     return [] as string[];
@@ -301,16 +331,72 @@ export function useServiceCompletion(serviceType: ServiceFlowType) {
             // pré-iniciar o atendimento nem ficar fazendo polling de propagação de status
             // antes de finalizar — economiza 1 request + até 600ms de espera fixa.
 
+            // Sem rede, ou a conclusão caiu por rede: vai para a fila com o mesmo corpo e a tela segue como em
+            // sucesso. Fotos e assinaturas que ainda estão só no aparelho vão como arquivo (`localFiles`), na
+            // ordem; nenhuma se perde. A fila sobe e troca pelas chaves antes de enviar.
+            const enfileirar = async () => {
+                const bloqueio = bloqueioDoCodigo();
+                if (bloqueio) throw new Error(bloqueio);
+                const queued: ServiceCompletionDetailsRequest = { ...payload };
+                const localFiles: { field: RouteActionFileField; uris: string[] }[] = [];
+
+                const assets = photos as PhotoAsset[];
+                const keys = assets.map(chaveDaFoto).filter((k): k is string => !!k);
+                const locais = assets.filter((p) => !chaveDaFoto(p)).map((p) => p.__localUri ?? p.uri);
+                if (keys.length > 0) queued.photoProof = keys.join(',');
+                else delete queued.photoProof;
+                if (locais.length > 0) localFiles.push({ field: 'photoProof', uris: locais });
+
+                if (!signatureUrl && isBase64(signature)) {
+                    delete queued.customerSignature;
+                    const arquivo = await base64ToTempFile(signature, `signature-offline-${serviceId}-${Date.now()}.png`);
+                    localFiles.push({ field: 'customerSignature', uris: [arquivo] });
+                }
+
+                if (queued.pickupCompletion && pickupEvidence) {
+                    const pickup = { ...queued.pickupCompletion };
+                    if (pickupEvidence.localPhotoUris?.length) {
+                        localFiles.push({ field: 'pickupCompletion.photoProof', uris: pickupEvidence.localPhotoUris });
+                    }
+                    if (isBase64(pickup.customerSignature)) {
+                        const arquivo = await base64ToTempFile(
+                            pickup.customerSignature,
+                            `signature-pickup-offline-${serviceId}-${Date.now()}.png`,
+                        );
+                        delete pickup.customerSignature;
+                        localFiles.push({ field: 'pickupCompletion.customerSignature', uris: [arquivo] });
+                    }
+                    queued.pickupCompletion = pickup;
+                }
+
+                await queueRouteAction({
+                    kind: 'SERVICE_COMPLETION',
+                    routingId: rotaId,
+                    serviceId,
+                    payload: { ...queued } as Record<string, unknown>,
+                    ...(localFiles.length > 0 ? { localFiles } : {}),
+                });
+            };
+
             // O completeWithDetails já chama service.complete() internamente no backend.
             // Usar versão async para poder aguardar e capturar erros corretamente.
-            try {
-                await completeServiceWithDetailsAsync({
-                    id: serviceId,
-                    details: payload,
-                });
-            } catch (apiError) {
-                console.error('[useServiceCompletion] Erro na API completeWithDetails:', apiError);
-                throw apiError; // Re-throw para ser capturado pelo catch externo
+            let enfileirada = offline;
+            if (offline) {
+                await enfileirar();
+            } else {
+                try {
+                    await completeServiceWithDetailsAsync({
+                        id: serviceId,
+                        details: payload,
+                    });
+                } catch (apiError) {
+                    if (!erroDeRede(apiError)) {
+                        console.error('[useServiceCompletion] Erro na API completeWithDetails:', apiError);
+                        throw apiError; // Re-throw para ser capturado pelo catch externo
+                    }
+                    await enfileirar();
+                    enfileirada = true;
+                }
             }
 
             // Verificar se ainda está montado após completar
@@ -318,8 +404,9 @@ export function useServiceCompletion(serviceType: ServiceFlowType) {
                 return;
             }
 
-            // Sucesso - invalida em background (não bloqueia o feedback de sucesso)
-            invalidateQueries();
+            // Sucesso - invalida em background (não bloqueia o feedback de sucesso). Na fila, a projeção
+            // local já mostra a parada concluída e o envio invalida quando o servidor responder.
+            if (!enfileirada) invalidateQueries();
 
             if (isMountedRef.current) {
                 setFinalizing(false);
@@ -369,6 +456,9 @@ export function useServiceCompletion(serviceType: ServiceFlowType) {
         deliveryCode,
         bypassReasonCode,
         bypassReasonText,
+        queueRouteAction,
+        rotaId,
+        showToast,
     ]);
 
     // Verificar se pode finalizar - mesma regra de `completion`, dono unico da pergunta

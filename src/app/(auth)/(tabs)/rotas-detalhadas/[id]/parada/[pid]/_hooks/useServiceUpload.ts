@@ -3,10 +3,12 @@ import { useCallback } from 'react';
 import * as ImagePicker from 'expo-image-picker'
 import type { ImagePickerAsset } from 'expo-image-picker'
 
+import { erroDeRede } from '@/api/apiErrorMessage';
 import {
     uploadMultipleServicePhotos,
     uploadBase64Signature,
 } from '@/domain/agility/service/serviceUploadUtils';
+import { semInternet } from '@/services/offline/runOrQueue';
 import { useToastService } from '@/services/Toast/useToast';
 
 import { useParada } from '../_context/ParadaContext'
@@ -27,7 +29,8 @@ interface UploadProgress {
  * after that, it is replaced by the S3 URL so the UI seamlessly switches to
  * the remote image and a force-kill no longer loses evidence.
  */
-type UploadStatus = 'uploading' | 'uploaded' | 'failed'
+/** `offline`: sem rede a foto fica no aparelho (sem badge de erro); sobe na finalização online ou vai na fila. */
+type UploadStatus = 'uploading' | 'uploaded' | 'failed' | 'offline'
 
 export interface PhotoAsset extends ImagePickerAsset {
     __s3Url?: string
@@ -83,6 +86,11 @@ export function useServiceUpload() {
     // que o usuário possa tocar e tentar de novo.
     const uploadAssetIncremental = useCallback(async (asset: PhotoAsset) => {
         const localUri = asset.__localUri ?? asset.uri
+        // Sem rede: a foto fica no aparelho, sem marca de erro. Nenhuma se perde.
+        if (semInternet()) {
+            updatePhotoByLocalUri(localUri, { __uploadStatus: 'offline', __localUri: localUri })
+            return
+        }
         try {
             const urls = await uploadMultipleServicePhotos([asset], serviceId, 'before')
             const s3Url = urls[0]
@@ -101,7 +109,7 @@ export function useServiceUpload() {
             if (__DEV__) {
                 console.warn('[useServiceUpload] incremental photo upload failed:', error)
             }
-            updatePhotoByLocalUri(localUri, { __uploadStatus: 'failed', __localUri: localUri })
+            updatePhotoByLocalUri(localUri, { __uploadStatus: erroDeRede(error) ? 'offline' : 'failed', __localUri: localUri })
         }
     }, [serviceId, updatePhotoByLocalUri])
 
