@@ -7,6 +7,8 @@ import React from 'react';
 import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import TestRenderer, { act } from 'react-test-renderer';
 
+import { settleRouteAction, trackPendingRouteAction } from '@/services/offline/localProjection';
+
 // Sem JSX nas fábricas: o React Compiler injetaria o cache `_c`, que o jest.mock recusa.
 let mockButtons: Record<string, { disabled?: boolean; onPress?: () => unknown }> = {};
 jest.mock('@/components', () => {
@@ -178,6 +180,19 @@ it('online, mas o registro falha por rede: enfileira, sem toast de erro', async 
     expect(mockQueue).toHaveBeenCalledWith(ESPERADO);
     expect(mockShowToast).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
     act(() => tree.unmount());
+});
+
+it('online com ação anterior desta rota na fila: o insucesso vai para a fila atrás dela, sem chamar a API', async () => {
+    trackPendingRouteAction(queryClient, 'fila-1', { kind: 'SERVICE_START', routingId: 'rota-1', serviceId: 'svc-0' });
+    try {
+        const tree = await render();
+        await registrar();
+        expect(mockRegisterAsync).not.toHaveBeenCalled();
+        expect(mockQueue).toHaveBeenCalledWith(ESPERADO);
+        act(() => tree.unmount());
+    } finally {
+        settleRouteAction(queryClient, 'fila-1');
+    }
 });
 
 it('online, recusa do servidor: não enfileira e mostra o erro de hoje', async () => {

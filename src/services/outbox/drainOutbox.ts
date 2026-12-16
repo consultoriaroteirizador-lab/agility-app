@@ -89,7 +89,13 @@ function textoDaRecusa(kind: OutboxKind, error: unknown): string {
 
 // Uma drenagem por dono: dois donos nunca disputam o mesmo item, e a segunda chamada
 // do mesmo dono reaproveita a promise em curso em vez de reenviar o que já está no ar.
-const inFlight = new Map<string, { promise: Promise<DrainResult>; isCurrent: () => boolean }>()
+interface InFlightDrain {
+  promise: Promise<DrainResult>
+  isCurrent: () => boolean
+  /** Outro pedido chegou durante a drenagem: ao terminar, lê a fila de novo. */
+  again: boolean
+}
+const inFlight = new Map<string, InFlightDrain>()
 
 async function run(owner: string, store: OutboxStore, isCurrent: () => boolean): Promise<DrainResult> {
   const result: DrainResult = { sent: 0, failed: 0, stoppedOnNetwork: false }
@@ -139,15 +145,35 @@ export function drainOutbox(
 ): Promise<DrainResult> {
   const isCurrent = opts.isCurrent ?? (() => true)
   const running = inFlight.get(owner)
-  // Drenagem em curso e ainda válida: compartilha. Se já foi cancelada (logout/unmount), ela vai parar
-  // sozinha após o envio em voo; a nova encadeia depois dela para nunca haver dois envios do mesmo dono ao mesmo tempo.
-  if (running && running.isCurrent()) return running.promise
+  // Drenagem em curso e ainda válida: compartilha. Ela leu a fila ao começar, então o item que entrou depois
+  // (a ação feita com rede atrás das que estão saindo) não está na lista dela: marca para ler de novo ao terminar.
+  // Se já foi cancelada (logout/unmount), ela vai parar sozinha após o envio em voo; a nova encadeia depois dela
+  // para nunca haver dois envios do mesmo dono ao mesmo tempo.
+  if (running && running.isCurrent()) {
+    running.again = true
+    return running.promise
+  }
   const previous = running?.promise.catch(() => undefined) ?? Promise.resolve()
+  const entry: InFlightDrain = { promise: Promise.resolve({ sent: 0, failed: 0, stoppedOnNetwork: false }), isCurrent, again: false }
+  const runUntilSettled = async (): Promise<DrainResult> => {
+    const total: DrainResult = { sent: 0, failed: 0, stoppedOnNetwork: false }
+    do {
+      entry.again = false
+      const r = await run(owner, store, isCurrent)
+      total.sent += r.sent
+      total.failed += r.failed
+      total.stoppedOnNetwork = r.stoppedOnNetwork
+      // Parou por rede: o próximo gatilho (rede voltando, primeiro plano) drena; repetir agora só falharia de novo.
+      if (r.stoppedOnNetwork) break
+    } while (entry.again && isCurrent())
+    return total
+  }
   const promise: Promise<DrainResult> = previous
-    .then(() => run(owner, store, isCurrent))
+    .then(runUntilSettled)
     .finally(() => {
       if (inFlight.get(owner)?.promise === promise) inFlight.delete(owner)
     })
-  inFlight.set(owner, { promise, isCurrent })
+  entry.promise = promise
+  inFlight.set(owner, entry)
   return promise
 }

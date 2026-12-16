@@ -12,7 +12,7 @@ import { Linking, Platform } from 'react-native'
 
 import { erroDeRede, mensagemDaApi } from '@/api/apiErrorMessage'
 import { useCompleteRouting, useStartRouting } from '@/domain/agility/routing/useCase'
-import { semInternet } from '@/services/offline/runOrQueue'
+import { vaiParaAFila } from '@/services/offline/runOrQueue'
 import { useQueueRouteAction } from '@/services/offline/useQueueRouteAction'
 import { useToastService } from '@/services/Toast/useToast'
 import type { Id } from '@/types/base'
@@ -302,7 +302,7 @@ export function useRouteActions(
             console.error('[useRouteActions] rotaId não fornecido')
             return
         }
-        if (semInternet()) {
+        if (vaiParaAFila(rotaId)) {
             void enfileirarInicio()
             return
         }
@@ -317,7 +317,7 @@ export function useRouteActions(
             console.error('[useRouteActions] rotaId não fornecido')
             return
         }
-        if (semInternet()) {
+        if (vaiParaAFila(rotaId)) {
             void enfileirarConclusao()
             return
         }

@@ -4,6 +4,8 @@ import React from 'react';
 import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import TestRenderer, { act } from 'react-test-renderer';
 
+import { settleRouteAction, trackPendingRouteAction } from '@/services/offline/localProjection';
+
 import { useRouteActions } from '../useRouteActions';
 
 const mockStartRouting = jest.fn();
@@ -90,6 +92,46 @@ describe('useRouteActions sem rede (Task 11)', () => {
         expect(mockEnqueue).toHaveBeenCalledWith(client, { kind: 'ROUTING_COMPLETE', routingId: 'rota-1', payload: {} }, 'tenant-1:driver-1');
         expect(acoes.popupConcluirRota).toBe(false);
         expect(onRouteCompleted).toHaveBeenCalled();
+    });
+
+    it('online com uma ação desta rota ainda na fila: concluir vai para a fila atrás dela, sem chamar a API', async () => {
+        trackPendingRouteAction(client, 'fila-1', { kind: 'SERVICE_COMPLETION', routingId: 'rota-1', serviceId: 's1' });
+        try {
+            await act(async () => {
+                acoes.completeRoute();
+            });
+            expect(mockCompleteRouting).not.toHaveBeenCalled();
+            expect(mockEnqueue).toHaveBeenCalledWith(client, { kind: 'ROUTING_COMPLETE', routingId: 'rota-1', payload: {} }, 'tenant-1:driver-1');
+            expect(onRouteCompleted).toHaveBeenCalled();
+        } finally {
+            settleRouteAction(client, 'fila-1');
+        }
+    });
+
+    it('online com uma ação desta rota ainda na fila: iniciar também vai para a fila', async () => {
+        trackPendingRouteAction(client, 'fila-1', { kind: 'FORM_ANSWER', routingId: 'rota-1' });
+        try {
+            await act(async () => {
+                acoes.startRoute();
+            });
+            expect(mockStartRouting).not.toHaveBeenCalled();
+            expect(mockEnqueue).toHaveBeenCalledWith(client, expect.objectContaining({ kind: 'ROUTING_START' }), 'tenant-1:driver-1');
+        } finally {
+            settleRouteAction(client, 'fila-1');
+        }
+    });
+
+    it('online com ação de OUTRA rota na fila: concluir chama a API como hoje', async () => {
+        trackPendingRouteAction(client, 'fila-1', { kind: 'SERVICE_COMPLETION', routingId: 'rota-2', serviceId: 's9' });
+        try {
+            await act(async () => {
+                acoes.completeRoute();
+            });
+            expect(mockCompleteRouting).toHaveBeenCalledWith('rota-1');
+            expect(mockEnqueue).not.toHaveBeenCalled();
+        } finally {
+            settleRouteAction(client, 'fila-1');
+        }
     });
 
     it('online, concluir com recusa do servidor: não enfileira e mostra o toast de hoje', async () => {

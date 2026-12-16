@@ -1,7 +1,9 @@
 import React from 'react';
 
-import { onlineManager } from '@tanstack/react-query';
+import { onlineManager, QueryClient } from '@tanstack/react-query';
 import TestRenderer, { act } from 'react-test-renderer';
+
+import { settleRouteAction, trackPendingRouteAction } from '@/services/offline/localProjection';
 
 import { PreRotaFormulario } from '../PreRotaFormulario';
 
@@ -179,6 +181,20 @@ describe('PreRotaFormulario sem rede (Task 11)', () => {
         expect(mockQueue.mock.calls).toEqual([[FORM_ANSWER], [ROUTING_START]]);
         expect(mockShowToast).not.toHaveBeenCalled();
         expect(mockBack).toHaveBeenCalled();
+    });
+
+    it('online com ação desta rota ainda na fila: resposta e início vão para a fila atrás dela, sem chamar a API', async () => {
+        const qc = new QueryClient();
+        trackPendingRouteAction(qc, 'fila-1', { kind: 'FORM_ANSWER', routingId: 'r-1' });
+        try {
+            await enviar();
+            expect(mockCreateAnswer).not.toHaveBeenCalled();
+            expect(mockStart).not.toHaveBeenCalled();
+            expect(mockQueue.mock.calls).toEqual([[FORM_ANSWER], [ROUTING_START]]);
+        } finally {
+            settleRouteAction(qc, 'fila-1');
+            qc.clear();
+        }
     });
 
     it('online, a resposta grava e o início cai por rede: só o início vai para a fila', async () => {

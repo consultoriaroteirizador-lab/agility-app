@@ -13,7 +13,7 @@ import {
 } from '@/domain/agility/service/useCase';
 import { routeStopChangedKeys } from '@/domain/queryKeys';
 import { getCurrentCoords } from '@/services/location/getCurrentCoords';
-import { semInternet } from '@/services/offline/runOrQueue';
+import { vaiParaAFila } from '@/services/offline/runOrQueue';
 import { useQueueRouteAction } from '@/services/offline/useQueueRouteAction';
 import { useToastService } from '@/services/Toast/useToast';
 
@@ -180,12 +180,12 @@ export const useStopActions = ({
 
     const iniciar = useCallback(() => {
         setPendingStart(true);
-        if (semInternet()) {
+        if (vaiParaAFila(routeId)) {
             void enfileirarInicio();
             return;
         }
         startService(serviceId);
-    }, [startService, serviceId, enfileirarInicio]);
+    }, [startService, serviceId, routeId, enfileirarInicio]);
 
     const handleStartService = iniciar;
 
@@ -273,7 +273,7 @@ export const useStopActions = ({
                 return true;
             };
 
-            if (semInternet()) {
+            if (vaiParaAFila(routeId)) {
                 return await enfileirarChegada();
             }
             try {

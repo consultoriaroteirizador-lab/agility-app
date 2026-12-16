@@ -11,7 +11,7 @@ import { useCompleteServiceWithDetails } from '@/domain/agility/service/useCase'
 import { moneyChangedKeys, routeStopChangedKeys } from '@/domain/queryKeys';
 import { getCurrentCoords } from '@/services/location/getCurrentCoords';
 import type { RouteActionFileField } from '@/services/offline/routeActions';
-import { semInternet } from '@/services/offline/runOrQueue';
+import { vaiParaAFila } from '@/services/offline/runOrQueue';
 import { useQueueRouteAction } from '@/services/offline/useQueueRouteAction';
 import { useToastService } from '@/services/Toast/useToast';
 import { parseBRLToCents } from '@/utils/parseCurrency';
@@ -193,8 +193,9 @@ export function useServiceCompletion(serviceType: ServiceFlowType) {
             const deliveryGate = resolveCodeRequirement(service, 'DELIVERY');
             const bloqueioDoCodigo = () =>
                 deliveryCode?.trim() ? offlineCodeBlock(deliveryGate, deliveryCode) : null;
-            const offline = semInternet();
-            if (offline && bloqueioDoCodigo()) {
+            // Sem rede, ou com ação anterior desta rota ainda na fila: a conclusão vai atrás dela, pela fila.
+            const diretoParaAFila = vaiParaAFila(rotaId);
+            if (diretoParaAFila && bloqueioDoCodigo()) {
                 showToast({ message: bloqueioDoCodigo()!, type: 'error' });
                 finalizingRef.current = false;
                 return;
@@ -208,7 +209,7 @@ export function useServiceCompletion(serviceType: ServiceFlowType) {
             // Sem rede não sobe nada: as que já subiram vão pela chave e o resto vai do aparelho para a fila.
             // Subida que cai por rede não segue "sem a foto": a conclusão vai para a fila com o arquivo do aparelho.
             let uploadCaiuPorRede = false;
-            const [photoUrls, signatureUrl] = offline
+            const [photoUrls, signatureUrl] = diretoParaAFila
                 ? [
                     (photos as PhotoAsset[]).map(chaveDaFoto).filter((k): k is string => !!k),
                     signature && !isBase64(signature) ? signature : null,
@@ -233,7 +234,7 @@ export function useServiceCompletion(serviceType: ServiceFlowType) {
             // conclusão inteira vai para a fila (que sobe as fotos do aparelho); outra falha interrompe, sem perder foto.
             const fotosLocaisDaColeta = pickupEvidence?.localPhotoUris ?? [];
             let chavesLocaisDaColeta: string[] = [];
-            if (!offline && !uploadCaiuPorRede && fotosLocaisDaColeta.length > 0) {
+            if (!diretoParaAFila && !uploadCaiuPorRede && fotosLocaisDaColeta.length > 0) {
                 try {
                     chavesLocaisDaColeta = await uploadServicePhotoUris(fotosLocaisDaColeta, serviceId);
                 } catch (pickupUploadError) {
@@ -400,7 +401,7 @@ export function useServiceCompletion(serviceType: ServiceFlowType) {
 
             // O completeWithDetails já chama service.complete() internamente no backend.
             // Usar versão async para poder aguardar e capturar erros corretamente.
-            let enfileirada = offline || uploadCaiuPorRede;
+            let enfileirada = diretoParaAFila || uploadCaiuPorRede;
             if (enfileirada) {
                 await enfileirar();
             } else {

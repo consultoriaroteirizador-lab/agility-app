@@ -10,7 +10,7 @@ import { FormEntityType } from '@/domain/agility/form-group-answer/dto/create-fo
 import { useCreateFormGroupAnswer } from '@/domain/agility/form-group-answer/useCase/useCreateFormGroupAnswer'
 import { useFindOneRouting } from '@/domain/agility/routing/useCase/useFindOneRouting'
 import { useStartRouting } from '@/domain/agility/routing/useCase/useStartRouting'
-import { runOrQueue, semInternet } from '@/services/offline/runOrQueue'
+import { runOrQueue, vaiParaAFila } from '@/services/offline/runOrQueue'
 import { useQueueRouteAction } from '@/services/offline/useQueueRouteAction'
 import { useToastService } from '@/services/Toast/useToast'
 import { measure } from '@/theme'
@@ -59,7 +59,7 @@ export function PreRotaFormulario({ routeId }: { routeId: string }) {
   })
 
   const iniciar = useCallback(() => {
-    if (semInternet()) {
+    if (vaiParaAFila(routeId)) {
       void enfileirarInicio()
       return
     }
@@ -88,6 +88,7 @@ export function PreRotaFormulario({ routeId }: { routeId: string }) {
       resposta = await runOrQueue(
         () => createFormGroupAnswer(answer),
         () => queueRouteAction({ kind: 'FORM_ANSWER', routingId: routeId, payload: { ...answer } }),
+        routeId,
       )
     } catch {
       showToast({ message: 'Erro ao enviar o formulário. Tente novamente.', type: 'error' })

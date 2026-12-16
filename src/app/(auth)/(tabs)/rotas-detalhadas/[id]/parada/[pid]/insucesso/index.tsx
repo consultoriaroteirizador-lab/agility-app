@@ -15,7 +15,7 @@ import { serviceService } from '@/domain/agility/service/serviceService';
 import { useFindOneService, useFindServicesByRoutingId, useGetServiceDraft, useRegisterOccurrence } from '@/domain/agility/service/useCase';
 import { KEY_SERVICES, moneyChangedKeys, routeStopChangedKeys } from '@/domain/queryKeys';
 import { getCurrentCoords } from '@/services/location/getCurrentCoords';
-import { aguardarNoMaximo, semInternet } from '@/services/offline/runOrQueue';
+import { aguardarNoMaximo, vaiParaAFila } from '@/services/offline/runOrQueue';
 import { useQueueRouteAction } from '@/services/offline/useQueueRouteAction';
 import { loadOccurrenceReasonsMirror } from '@/services/storage/occurrenceReasonsStorage';
 import { clearParadaDraft } from '@/services/storage/paradaDraftStorage';
@@ -292,7 +292,7 @@ function FalhaScreenContent() {
 
     // Sem rede, ou o registro caiu por rede: vai para a fila com o mesmo corpo (POST /services/:id/occurrence)
     // e a tela segue como em sucesso. A foto que não subiu vai do aparelho, depois das que já subiram.
-    if (!semInternet()) {
+    if (!vaiParaAFila(rotaId)) {
       try {
         await registerOccurrenceAsync({ id: serviceId, payload });
         return;

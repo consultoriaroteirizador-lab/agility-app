@@ -17,7 +17,7 @@ import { linesTitle, serviceLines } from '@/domain/agility/service/serviceLines'
 import { useFindOneService, useFindServicesByRoutingId, useStartAttendance } from '@/domain/agility/service/useCase';
 import { KEY_SERVICES } from '@/domain/queryKeys';
 import { formatHHmm } from '@/functions';
-import { semInternet } from '@/services/offline/runOrQueue';
+import { vaiParaAFila } from '@/services/offline/runOrQueue';
 import { useQueueRouteAction } from '@/services/offline/useQueueRouteAction';
 import { useToastService } from '@/services/Toast/useToast';
 import { measure } from '@/theme';
@@ -270,7 +270,7 @@ function StopDetailContent() {
         queueRouteAction({ kind: 'SERVICE_ATTENDANCE', routingId: routeId, serviceId: pid, payload: {} }).catch(() => {
           showToast({ message: 'Não foi possível registrar a chegada nesta nota. Tente novamente ao abri-la.', type: 'error' });
         });
-      const chegada = semInternet()
+      const chegada = vaiParaAFila(routeId)
         ? enfileirarChegadaDaNota()
         : startAttendanceDaNotaAsync({ id: pid }).catch((error: unknown) => {
           if (erroDeRede(error)) return enfileirarChegadaDaNota();

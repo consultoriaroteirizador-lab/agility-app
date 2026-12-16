@@ -703,7 +703,7 @@ export function ParadaProvider({ children, serviceId, rotaId }: ParadaProviderPr
       marker: new Date().toISOString(),
       update: setLinesState,
       send: () =>
-        fotoNoAparelho ? enfileirar() : runOrQueue(() => checkLineAsync({ serviceId, serviceType, lineId, data }), enfileirar),
+        fotoNoAparelho ? enfileirar() : runOrQueue(() => checkLineAsync({ serviceId, serviceType, lineId, data }), enfileirar, rotaId),
       notifyError: (message) => showToast({ message, type: 'error' }),
     });
 
@@ -832,6 +832,7 @@ export function ParadaProvider({ children, serviceId, rotaId }: ParadaProviderPr
         await runOrQueue(
           () => createFormGroupAnswerMutation.createFormGroupAnswer(answer),
           () => queueRouteAction({ kind: 'FORM_ANSWER', routingId: rotaId, serviceId: service.id, payload: { ...answer } }),
+          rotaId,
         );
       }
     }

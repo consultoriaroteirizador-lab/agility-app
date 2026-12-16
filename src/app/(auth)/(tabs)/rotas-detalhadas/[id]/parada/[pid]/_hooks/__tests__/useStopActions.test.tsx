@@ -9,6 +9,7 @@ import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react
 import TestRenderer, { act } from 'react-test-renderer';
 
 import { KEY_FINANCE, KEY_WALLET } from '@/domain/queryKeys';
+import { settleRouteAction, trackPendingRouteAction } from '@/services/offline/localProjection';
 
 import { useStopActions, type StartAttendanceArgs } from '../useStopActions';
 
@@ -278,6 +279,40 @@ describe('useStopActions — sem internet a ação vai para a fila (Task 11)', (
         );
         expect(onSuccess).toHaveBeenCalled();
         act(() => tree.unmount());
+    });
+
+    it('online com ação anterior desta rota na fila: "Estou aqui" vai para a fila atrás dela, sem chamar a API', async () => {
+        trackPendingRouteAction(queryClient, 'fila-1', { kind: 'SERVICE_COMPLETION', routingId: 'rota-1', serviceId: 'service-0' });
+        try {
+            const { tree, onSuccess, actions } = montarAcoes(queryClient);
+            const ok = await chegar(actions, { reasonCode: 'CLIENTE_AUSENTE' });
+            expect(ok).toBe(true);
+            expect(mockStartAttendanceAsync).not.toHaveBeenCalled();
+            expect(mockEnqueue).toHaveBeenCalledWith(
+                queryClient,
+                expect.objectContaining({ kind: 'SERVICE_ATTENDANCE', routingId: 'rota-1', serviceId: 'service-1' }),
+                'tenant-1:driver-1',
+            );
+            expect(onSuccess).toHaveBeenCalled();
+            act(() => tree.unmount());
+        } finally {
+            settleRouteAction(queryClient, 'fila-1');
+        }
+    });
+
+    it('online com ação anterior desta rota na fila: "Indo pra lá" vai para a fila, sem chamar a API', async () => {
+        trackPendingRouteAction(queryClient, 'fila-1', { kind: 'SERVICE_COMPLETION', routingId: 'rota-1', serviceId: 'service-0' });
+        try {
+            const { tree, actions } = montarAcoes(queryClient);
+            await act(async () => {
+                actions().handleStartService();
+            });
+            expect(mockStartService).not.toHaveBeenCalled();
+            expect(mockEnqueue).toHaveBeenCalledWith(queryClient, expect.objectContaining({ kind: 'SERVICE_START' }), 'tenant-1:driver-1');
+            act(() => tree.unmount());
+        } finally {
+            settleRouteAction(queryClient, 'fila-1');
+        }
     });
 
     it('online, "Indo pra lá" falha por rede: enfileira, sem toast', async () => {

@@ -31,6 +31,7 @@ import TestRenderer, { act } from 'react-test-renderer';
 import type { CompletionRequirements, FlowCompletionRequirements } from '@/domain/agility/company/completionRequirements';
 import { resolveCompletionRequirements } from '@/domain/agility/company/completionRequirements';
 import { KEY_FINANCE, KEY_WALLET } from '@/domain/queryKeys';
+import { settleRouteAction, trackPendingRouteAction } from '@/services/offline/localProjection';
 
 import { useParada } from '../../_context/ParadaContext';
 import { useServiceCompletion } from '../useServiceCompletion';
@@ -750,6 +751,29 @@ describe('useServiceCompletion — sem internet a conclusão vai para a fila (Ta
         expect(mockBase64ToTempFile).toHaveBeenCalledWith('data:image/png;base64,abc', expect.stringMatching(/\.png$/));
         expect(ctx.setShowSuccess).toHaveBeenCalledWith(true);
         expect(mockShowToast).not.toHaveBeenCalled();
+    });
+
+    it('online com ação anterior desta rota na fila: a conclusão vai para a fila atrás dela, sem subir nem chamar a API', async () => {
+        trackPendingRouteAction(queryClient, 'fila-1', { kind: 'SERVICE_START', routingId: 'rota-1', serviceId: 'service-0' });
+        try {
+            const ctx = makeParadaContext({ ...COMPLETO, signature: 'services/assinatura.png' });
+            await finalizar(ctx);
+            expect(mockCompleteServiceWithDetailsAsync).not.toHaveBeenCalled();
+            expect(mockUploadPhotos).not.toHaveBeenCalled();
+            expect(mockEnqueue).toHaveBeenCalledWith(
+                queryClient,
+                expect.objectContaining({
+                    kind: 'SERVICE_COMPLETION',
+                    routingId: 'rota-1',
+                    payload: expect.objectContaining({ photoProof: 'services/k0.jpg' }),
+                    localFiles: [{ field: 'photoProof', uris: ['file://local-1.jpg', 'file://local-2.jpg'] }],
+                }),
+                'tenant-1:driver-1',
+            );
+            expect(ctx.setShowSuccess).toHaveBeenCalledWith(true);
+        } finally {
+            settleRouteAction(queryClient, 'fila-1');
+        }
     });
 
     it('online, mas a conclusão falha por rede: enfileira e segue como em sucesso, sem toast de erro', async () => {

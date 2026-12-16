@@ -7,7 +7,7 @@ import { erroDeRede, mensagemDaApi } from '@/api/apiErrorMessage';
 import { useCompleteRouting } from '@/domain/agility/routing/useCase';
 import { KEY_ROUTINGS } from '@/domain/queryKeys';
 import { useModalErrorService } from '@/services/modalError/useModalErrorService';
-import { semInternet } from '@/services/offline/runOrQueue';
+import { vaiParaAFila } from '@/services/offline/runOrQueue';
 import { useQueueRouteAction } from '@/services/offline/useQueueRouteAction';
 import { useToastService } from '@/services/Toast/useToast';
 
@@ -53,7 +53,7 @@ export function useConcluirRotaPelaParada(routeId: string, onConcluida: () => vo
     });
 
     const concluirRota = useCallback(() => {
-        if (semInternet()) {
+        if (vaiParaAFila(routeId)) {
             void enfileirar();
             return;
         }

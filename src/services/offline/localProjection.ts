@@ -260,6 +260,16 @@ function currentEffects(): Effects {
   return effectsOf(pending.values())
 }
 
+/**
+ * O dono tem ação desta rota ainda esperando envio (PENDING; FAILED não conta). Com rede, a ação nova vai para a
+ * fila atrás dela: o back aplica na ordem em que chega, e "Concluir rota" online antes da conclusão da parada que
+ * está na fila fecharia a rota com distância, CO2 e tentativas erradas.
+ */
+export function hasPendingRouteActions(routingId: string): boolean {
+  for (const a of pending.values()) if (a.routingId === routingId) return true
+  return false
+}
+
 /** A ação que acabou de entrar na fila: projeta agora e passa a reaplicar sobre o dado do servidor. */
 export function trackPendingRouteAction(qc: QueryClient, itemId: string, a: RouteActionTarget): void {
   settled.delete(itemId)

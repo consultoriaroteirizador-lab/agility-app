@@ -1,6 +1,9 @@
-import { onlineManager } from '@tanstack/react-query'
+import { onlineManager, QueryClient } from '@tanstack/react-query'
 
-import { aguardarNoMaximo, avisarSeSemInternet, runOrQueue, SO_COM_INTERNET, uriNoAparelho } from '../runOrQueue'
+import { createMemoryOutboxStore } from '@/services/outbox/memoryOutboxStore'
+
+import { hasPendingRouteActions, settleRouteAction, trackPendingRouteAction, watchPendingRouteActions } from '../localProjection'
+import { aguardarNoMaximo, avisarSeSemInternet, runOrQueue, SO_COM_INTERNET, uriNoAparelho, vaiParaAFila } from '../runOrQueue'
 
 const ERRO_DE_REDE = { success: false, error: { message: 'Sem conexão', code: 'AU-000' } }
 
@@ -44,6 +47,61 @@ describe('runOrQueue (a regra única das ações da rota)', () => {
     onlineManager.setOnline(false)
     const falha = new Error('disco cheio')
     await expect(runOrQueue(jest.fn(), () => Promise.reject(falha))).rejects.toBe(falha)
+  })
+})
+
+describe('com rede e ação da mesma rota ainda na fila: a nova vai atrás dela, na fila', () => {
+  const qc = new QueryClient()
+  afterEach(() => {
+    settleRouteAction(qc, 'a1')
+    qc.clear()
+  })
+
+  it('PENDING da mesma rota: não tenta a chamada, enfileira', async () => {
+    trackPendingRouteAction(qc, 'a1', { kind: 'SERVICE_COMPLETION', routingId: 'r1', serviceId: 's1' })
+    expect(hasPendingRouteActions('r1')).toBe(true)
+    expect(vaiParaAFila('r1')).toBe(true)
+    const send = jest.fn()
+    const queue = jest.fn().mockResolvedValue(undefined)
+    await expect(runOrQueue(send, queue, 'r1')).resolves.toBe('queued')
+    expect(send).not.toHaveBeenCalled()
+    expect(queue).toHaveBeenCalledTimes(1)
+  })
+
+  it('PENDING de outra rota: o caminho de hoje', async () => {
+    trackPendingRouteAction(qc, 'a1', { kind: 'SERVICE_START', routingId: 'r2', serviceId: 's9' })
+    expect(vaiParaAFila('r1')).toBe(false)
+    const send = jest.fn().mockResolvedValue({})
+    const queue = jest.fn()
+    await expect(runOrQueue(send, queue, 'r1')).resolves.toBe('sent')
+    expect(queue).not.toHaveBeenCalled()
+  })
+
+  it('a ação já foi respondida (enviada ou recusada): volta o caminho de hoje', async () => {
+    trackPendingRouteAction(qc, 'a1', { kind: 'SERVICE_START', routingId: 'r1', serviceId: 's1' })
+    settleRouteAction(qc, 'a1')
+    expect(vaiParaAFila('r1')).toBe(false)
+    const send = jest.fn().mockResolvedValue({})
+    await expect(runOrQueue(send, jest.fn(), 'r1')).resolves.toBe('sent')
+  })
+
+  it('só FAILED na fila (recusada, esperando o motorista descartar): não segura a rota', async () => {
+    const store = createMemoryOutboxStore()
+    await store.enqueue({ id: 'f1', kind: 'SERVICE_START', owner: 't:u', files: [], payload: { routingId: 'r1', serviceId: 's1', payload: {} } })
+    await store.markFailed('f1', 'Parada não pertence à sua rota.')
+    await store.enqueue({ id: 'p1', kind: 'SERVICE_START', owner: 't:u', files: [], payload: { routingId: 'r3', serviceId: 's3', payload: {} } })
+    const stop = watchPendingRouteActions(qc, 't:u', store)
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(hasPendingRouteActions('r1')).toBe(false)
+    expect(hasPendingRouteActions('r3')).toBe(true)
+    stop()
+  })
+
+  it('fila vazia: online não muda', async () => {
+    const send = jest.fn().mockResolvedValue({})
+    const queue = jest.fn()
+    await expect(runOrQueue(send, queue, 'r1')).resolves.toBe('sent')
+    expect(queue).not.toHaveBeenCalled()
   })
 })
 

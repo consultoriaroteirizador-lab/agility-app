@@ -7,6 +7,8 @@ import React from 'react';
 import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import TestRenderer, { act } from 'react-test-renderer';
 
+import { settleRouteAction, trackPendingRouteAction } from '@/services/offline/localProjection';
+
 import { useConcluirRotaPelaParada } from '../useConcluirRotaPelaParada';
 
 const mockCompleteRouting = jest.fn();
@@ -67,6 +69,20 @@ describe('useConcluirRotaPelaParada (Task 11)', () => {
         expect(mockEnqueue).toHaveBeenCalledWith(client, { kind: 'ROUTING_COMPLETE', routingId: 'rota-1', payload: {} }, 'tenant-1:driver-1');
         expect(onConcluida).toHaveBeenCalled();
         expect(mockReplace).toHaveBeenCalledWith('/(auth)/(tabs)');
+    });
+
+    it('online com a conclusão de uma parada ainda na fila: a rota vai para a fila atrás dela, sem chamar a API', async () => {
+        trackPendingRouteAction(client, 'fila-1', { kind: 'SERVICE_COMPLETION', routingId: 'rota-1', serviceId: 's1' });
+        try {
+            await act(async () => {
+                hook.concluirRota();
+            });
+            expect(mockCompleteRouting).not.toHaveBeenCalled();
+            expect(mockEnqueue).toHaveBeenCalledWith(client, { kind: 'ROUTING_COMPLETE', routingId: 'rota-1', payload: {} }, 'tenant-1:driver-1');
+            expect(mockReplace).toHaveBeenCalledWith('/(auth)/(tabs)');
+        } finally {
+            settleRouteAction(client, 'fila-1');
+        }
     });
 
     it('online, cai por rede: enfileira e sai, sem modal de erro', async () => {
