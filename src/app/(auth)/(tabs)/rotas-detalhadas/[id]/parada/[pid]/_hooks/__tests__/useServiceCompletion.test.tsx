@@ -68,7 +68,9 @@ jest.mock('@/services/modalError/useModalErrorService', () => ({ useModalErrorSe
 const mockUploadPhotos = jest.fn().mockResolvedValue([]);
 const mockUploadSignature = jest.fn().mockResolvedValue(null);
 const mockBase64ToTempFile = jest.fn();
+const mockUploadPhotoUris = jest.fn();
 jest.mock('@/domain/agility/service/serviceUploadUtils', () => ({
+    uploadServicePhotoUris: (...a: unknown[]) => mockUploadPhotoUris(...a),
     uploadMultipleServicePhotos: (...a: unknown[]) => mockUploadPhotos(...a),
     uploadBase64Signature: (...a: unknown[]) => mockUploadSignature(...a),
     base64ToTempFile: (...a: unknown[]) => mockBase64ToTempFile(...a),
@@ -703,6 +705,7 @@ describe('useServiceCompletion — sem internet a conclusão vai para a fila (Ta
         mockUploadPhotos.mockClear();
         mockUploadSignature.mockClear();
         mockBase64ToTempFile.mockReset();
+        mockUploadPhotoUris.mockReset();
     });
 
     async function finalizar(ctx: ReturnType<typeof makeParadaContext>) {
@@ -769,6 +772,25 @@ describe('useServiceCompletion — sem internet a conclusão vai para a fila (Ta
         expect(mockShowToast).not.toHaveBeenCalled();
     });
 
+    it('online, mas a subida das fotos cai por rede: não conclui sem as fotos, vai para a fila com os arquivos do aparelho', async () => {
+        mockUploadPhotos.mockRejectedValueOnce({ success: false, error: { message: 'Sem conexão', code: 'AU-000' } });
+        const ctx = makeParadaContext({ ...COMPLETO, signature: 'services/assinatura.png' });
+
+        await finalizar(ctx);
+
+        expect(mockCompleteServiceWithDetailsAsync).not.toHaveBeenCalled();
+        expect(mockEnqueue).toHaveBeenCalledWith(
+            queryClient,
+            expect.objectContaining({
+                kind: 'SERVICE_COMPLETION',
+                payload: expect.objectContaining({ photoProof: 'services/k0.jpg' }),
+                localFiles: [{ field: 'photoProof', uris: ['file://local-1.jpg', 'file://local-2.jpg'] }],
+            }),
+            'tenant-1:driver-1',
+        );
+        expect(ctx.setShowSuccess).toHaveBeenCalledWith(true);
+    });
+
     it('online, recusa do servidor (4xx): não enfileira e mostra a frase do back', async () => {
         mockCompleteServiceWithDetailsAsync.mockRejectedValue({ success: false, error: { message: 'Pedido cancelado', code: 'X' }, response: { status: 409 } });
         const ctx = makeParadaContext({ ...COMPLETO, signature: 'services/assinatura.png' });
@@ -832,5 +854,60 @@ describe('useServiceCompletion — sem internet a conclusão vai para a fila (Ta
             { field: 'pickupCompletion.photoProof', uris: ['file://origem-1.jpg'] },
             { field: 'pickupCompletion.customerSignature', uris: ['file:///cache/assinatura-origem.png'] },
         ]);
+    });
+
+    // Sem sinal na origem, com sinal no destino: as fotos da coleta ficaram só no aparelho.
+    const TRANSFER_COLETA_OFFLINE = {
+        ...COMPLETO,
+        signature: 'services/assinatura.png',
+        photos: [{ uri: 'file://ja-subiu.jpg', __s3Url: 'services/k0.jpg', __uploadStatus: 'uploaded' }],
+        service: { ...SERVICE, serviceType: 'TRANSFER' },
+        pickupEvidence: {
+            receivedBy: 'Beltrano',
+            photoUrls: ['services/origem-0.jpg'],
+            localPhotoUris: ['file://origem-1.jpg', 'file://origem-2.jpg'],
+        },
+    };
+
+    it('TRANSFER, coleta offline e finalização online: sobe as fotos da coleta e elas entram em pickupCompletion.photoProof, na ordem', async () => {
+        mockUploadPhotoUris.mockResolvedValue(['services/origem-1.jpg', 'services/origem-2.jpg']);
+        mockCompleteServiceWithDetailsAsync.mockResolvedValue({});
+        const ctx = makeParadaContext(TRANSFER_COLETA_OFFLINE);
+
+        await finalizar(ctx);
+
+        expect(mockUploadPhotoUris).toHaveBeenCalledWith(['file://origem-1.jpg', 'file://origem-2.jpg'], 'service-1');
+        expect(mockEnqueue).not.toHaveBeenCalled();
+        const details = mockCompleteServiceWithDetailsAsync.mock.calls[0][0].details;
+        expect(details.pickupCompletion.photoProof).toBe('services/origem-0.jpg,services/origem-1.jpg,services/origem-2.jpg');
+        expect(ctx.setShowSuccess).toHaveBeenCalledWith(true);
+    });
+
+    it('TRANSFER, a subida das fotos da coleta cai por rede: a conclusão inteira vai para a fila com as fotos do aparelho', async () => {
+        mockUploadPhotoUris.mockRejectedValue({ success: false, error: { message: 'Sem conexão', code: 'AU-000' } });
+        const ctx = makeParadaContext(TRANSFER_COLETA_OFFLINE);
+
+        await finalizar(ctx);
+
+        expect(mockCompleteServiceWithDetailsAsync).not.toHaveBeenCalled();
+        const input = mockEnqueue.mock.calls[0][1];
+        expect(input.payload.pickupCompletion).toEqual({ receivedBy: 'Beltrano', photoProof: 'services/origem-0.jpg' });
+        expect(input.localFiles).toEqual([
+            { field: 'pickupCompletion.photoProof', uris: ['file://origem-1.jpg', 'file://origem-2.jpg'] },
+        ]);
+        expect(ctx.setShowSuccess).toHaveBeenCalledWith(true);
+        expect(mockShowToast).not.toHaveBeenCalled();
+    });
+
+    it('TRANSFER, fotos da coleta sobem mas a conclusão cai por rede: na fila elas vão pela chave, sem repetir o arquivo', async () => {
+        mockUploadPhotoUris.mockResolvedValue(['services/origem-1.jpg', 'services/origem-2.jpg']);
+        mockCompleteServiceWithDetailsAsync.mockRejectedValue({ success: false, error: { message: 'Sem conexão', code: 'AU-000' } });
+        const ctx = makeParadaContext(TRANSFER_COLETA_OFFLINE);
+
+        await finalizar(ctx);
+
+        const input = mockEnqueue.mock.calls[0][1];
+        expect(input.payload.pickupCompletion.photoProof).toBe('services/origem-0.jpg,services/origem-1.jpg,services/origem-2.jpg');
+        expect(input.localFiles).toBeUndefined();
     });
 });

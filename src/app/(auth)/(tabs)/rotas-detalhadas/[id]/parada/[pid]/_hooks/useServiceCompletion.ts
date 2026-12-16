@@ -6,7 +6,7 @@ import { erroDeRede, mensagemDaApi } from '@/api/apiErrorMessage';
 import { requirementsForServiceType, ServiceFlowType } from '@/domain/agility/company/completionRequirements';
 import { offlineCodeBlock, resolveCodeRequirement } from '@/domain/agility/service/codeGate';
 import type { ServiceCompletionDetailsRequest } from '@/domain/agility/service/dto/request/service-completion-details.request';
-import { base64ToTempFile } from '@/domain/agility/service/serviceUploadUtils';
+import { base64ToTempFile, uploadServicePhotoUris } from '@/domain/agility/service/serviceUploadUtils';
 import { useCompleteServiceWithDetails } from '@/domain/agility/service/useCase';
 import { moneyChangedKeys, routeStopChangedKeys } from '@/domain/queryKeys';
 import { getCurrentCoords } from '@/services/location/getCurrentCoords';
@@ -206,6 +206,8 @@ export function useServiceCompletion(serviceType: ServiceFlowType) {
             // idempotentes: como o upload já acontece em background ao capturar a mídia,
             // aqui normalmente retornam de imediato as URLs já enviadas.
             // Sem rede não sobe nada: as que já subiram vão pela chave e o resto vai do aparelho para a fila.
+            // Subida que cai por rede não segue "sem a foto": a conclusão vai para a fila com o arquivo do aparelho.
+            let uploadCaiuPorRede = false;
             const [photoUrls, signatureUrl] = offline
                 ? [
                     (photos as PhotoAsset[]).map(chaveDaFoto).filter((k): k is string => !!k),
@@ -213,16 +215,32 @@ export function useServiceCompletion(serviceType: ServiceFlowType) {
                 ]
                 : await Promise.all([
                 uploadPhotos().catch((photoError) => {
+                    if (erroDeRede(photoError)) uploadCaiuPorRede = true;
                     console.error('[useServiceCompletion] Erro no upload de photos (continuando sem fotos):', photoError);
                     return [] as string[];
                 }),
                 signature
                     ? uploadSignature(signature).catch((sigError) => {
+                        if (erroDeRede(sigError)) uploadCaiuPorRede = true;
                         console.error('[useServiceCompletion] Erro no upload de signature (continuando sem assinatura):', sigError);
                         return null;
                     })
                     : Promise.resolve<string | null>(null),
             ]);
+
+            // TRANSFER sem sinal na origem: as fotos da coleta ficaram só no aparelho. Com rede agora, sobem aqui e
+            // entram em `pickupCompletion.photoProof` depois das que já tinham subido. Se a subida cair por rede, a
+            // conclusão inteira vai para a fila (que sobe as fotos do aparelho); outra falha interrompe, sem perder foto.
+            const fotosLocaisDaColeta = pickupEvidence?.localPhotoUris ?? [];
+            let chavesLocaisDaColeta: string[] = [];
+            if (!offline && !uploadCaiuPorRede && fotosLocaisDaColeta.length > 0) {
+                try {
+                    chavesLocaisDaColeta = await uploadServicePhotoUris(fotosLocaisDaColeta, serviceId);
+                } catch (pickupUploadError) {
+                    if (!erroDeRede(pickupUploadError)) throw pickupUploadError;
+                    uploadCaiuPorRede = true;
+                }
+            }
 
             // Verificar se ainda está montado após operações assíncronas
             if (!isMountedRef.current) {
@@ -301,11 +319,12 @@ export function useServiceCompletion(serviceType: ServiceFlowType) {
 
             // TRANSFER: anexa a evidência da COLETA na origem (perna 1), capturada antes.
             if (pickupEvidence) {
+                const fotosDaColeta = [...pickupEvidence.photoUrls, ...chavesLocaisDaColeta];
                 payload.pickupCompletion = {
                     customerSignature: pickupEvidence.signatureUrl,
                     receivedBy: pickupEvidence.receivedBy,
-                    photoProof: pickupEvidence.photoUrls.length > 0
-                        ? pickupEvidence.photoUrls.join(',')
+                    photoProof: fotosDaColeta.length > 0
+                        ? fotosDaColeta.join(',')
                         : undefined,
                     notes: pickupEvidence.notes,
                 };
@@ -355,7 +374,8 @@ export function useServiceCompletion(serviceType: ServiceFlowType) {
 
                 if (queued.pickupCompletion && pickupEvidence) {
                     const pickup = { ...queued.pickupCompletion };
-                    if (pickupEvidence.localPhotoUris?.length) {
+                    // As que já subiram nesta chamada estão em photoProof: não vão de novo como arquivo.
+                    if (pickupEvidence.localPhotoUris?.length && chavesLocaisDaColeta.length === 0) {
                         localFiles.push({ field: 'pickupCompletion.photoProof', uris: pickupEvidence.localPhotoUris });
                     }
                     if (isBase64(pickup.customerSignature)) {
@@ -380,8 +400,8 @@ export function useServiceCompletion(serviceType: ServiceFlowType) {
 
             // O completeWithDetails já chama service.complete() internamente no backend.
             // Usar versão async para poder aguardar e capturar erros corretamente.
-            let enfileirada = offline;
-            if (offline) {
+            let enfileirada = offline || uploadCaiuPorRede;
+            if (enfileirada) {
                 await enfileirar();
             } else {
                 try {

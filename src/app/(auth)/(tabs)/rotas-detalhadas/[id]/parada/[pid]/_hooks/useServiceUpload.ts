@@ -174,6 +174,8 @@ export function useServiceUpload() {
 
             return allUrls
         } catch (error: unknown) {
+            // Caiu por rede: quem finaliza manda tudo para a fila com as fotos do aparelho, em vez de seguir sem elas.
+            if (erroDeRede(error)) throw error;
             console.error('Erro ao fazer upload de photos:', error);
 
             const errorMessage = (error as { response?: { data?: { error?: { message?: string } } } })?.response?.data?.error?.message;
@@ -205,6 +207,7 @@ export function useServiceUpload() {
             const url = await uploadBase64Signature(signatureData, serviceId)
             return url
         } catch (error: unknown) {
+            if (erroDeRede(error)) throw error;
             console.error('Erro ao fazer upload da signature:', error);
 
             const errorMessage = (error as { response?: { data?: { error?: { message?: string } } } })?.response?.data?.error?.message;

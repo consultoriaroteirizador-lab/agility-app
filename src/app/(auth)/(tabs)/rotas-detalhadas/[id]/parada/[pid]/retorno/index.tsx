@@ -17,6 +17,7 @@ import { useRouteDirections } from '@/domain/ors/useRouteDirections';
 import { KEY_ROUTINGS, KEY_SERVICES } from '@/domain/queryKeys';
 import { formatHHmm } from '@/functions';
 import { getCurrentCoords } from '@/services/location/getCurrentCoords';
+import { avisarSeSemInternet } from '@/services/offline/runOrQueue';
 import { useToastService } from '@/services/Toast/useToast';
 import { measure } from '@/theme';
 
@@ -70,9 +71,9 @@ function RetornoContent() {
       void queryClient.invalidateQueries({ queryKey: [KEY_SERVICES, serviceId] });
       void queryClient.invalidateQueries({ queryKey: [KEY_SERVICES, 'routing', routeId] });
     },
-    onError: () => {
-      showToast({ message: 'Não foi possível concluir o retorno. Tente novamente.', type: 'error' });
-    },
+    // Silencioso de propósito: a falha chega ao `catch` do handleConcluirRetorno, que avisa uma vez só (antes o
+    // aviso saía duas vezes). Sem `onError`, o useMutationService abriria o modal de erro.
+    onError: () => undefined,
   });
 
   // Como o retorno é a ÚLTIMA parada, concluí-lo finaliza a rota: encadeia o
@@ -232,6 +233,8 @@ function RetornoContent() {
   // finaliza via completion-details (persiste em services.return_checklist).
   const handleConcluirRetorno = useCallback(async () => {
     if (submitting || isCompleting) return;
+    // O retorno ao CD ainda não tem tipo na fila offline: sem rede avisa e não chama a API.
+    if (avisarSeSemInternet(showToast)) return;
     setSubmitting(true);
     try {
       const returnChecklist = montarReturnChecklist({
