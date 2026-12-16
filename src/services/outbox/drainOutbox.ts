@@ -20,8 +20,11 @@ const handlers = new Map<OutboxKind, OutboxHandler>()
  */
 const STATUS_DE_ESPERA = [401, 408, 429]
 
-/** Vale tentar de novo depois: sem rede, 5xx, ou um dos status de espera. Uma recusa de verdade marca FAILED. */
-function tentarDeNovo(error: unknown): boolean {
+/**
+ * Vale tentar de novo depois: sem rede, 5xx, ou um dos status de espera. Uma recusa de verdade marca FAILED.
+ * Exportada para o handler que precisa saber, antes de relançar, se o item vai ficar na fila.
+ */
+export function tentarDeNovo(error: unknown): boolean {
   const status = (error as { response?: { status?: unknown } } | undefined)?.response?.status
   return erroTransitorio(error) || (typeof status === 'number' && STATUS_DE_ESPERA.includes(status))
 }
