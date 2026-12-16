@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { AppState, AppStateStatus } from 'react-native';
 
-import { useQueryClient } from '@tanstack/react-query';
+import { onlineManager, useQueryClient } from '@tanstack/react-query';
 
 import { useFindOneDriver } from '@/domain/agility/driver/useCase';
 import type { OfferPayload } from '@/domain/agility/offer/offerStore';
@@ -122,7 +122,8 @@ export function LocationTrackingProvider({ children }: { children: React.ReactNo
       console.log('[LocationTrackingProvider] WebSocket desconectado');
     },
     onError: (error: Error) => {
-      console.error('[LocationTrackingProvider] Erro no WebSocket:', error.message);
+      // Sem internet o socket falha a cada tentativa de reconectar: isso vai só para o log, não para o LogBox.
+      (onlineManager.isOnline() ? console.error : console.log)('[LocationTrackingProvider] Erro no WebSocket:', error.message);
     },
   });
 

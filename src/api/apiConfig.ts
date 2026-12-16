@@ -122,7 +122,10 @@ function setupResponseInterceptor(apiInstance: ReturnType<typeof axios.create>) 
         // carrega o header Authorization e o corpo da request que falhou — o do
         // login inclusive. Logar o objeto inteiro reabria, dentro do `__DEV__`,
         // exatamente o vazamento que o resto deste arquivo fecha.
-        console.error('API Error:', {
+        // Sem resposta (sem internet, timeout) não é defeito do app: vai só para o log, não vira erro
+        // vermelho no LogBox a cada busca que cai sem rede.
+        const registrar = error.response ? console.error : console.log;
+        registrar('API Error:', {
           url: requestUrl,
           status,
           message: (responseAdapterError as { error?: { message?: string } })?.error?.message,
