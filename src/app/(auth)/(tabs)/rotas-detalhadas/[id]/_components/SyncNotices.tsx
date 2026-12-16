@@ -5,9 +5,9 @@
 import { useRef } from 'react'
 
 import { Box, Text, TouchableOpacityBox } from '@/components'
-import { discardPendingFuelEntry } from '@/domain/agility/fuelEntry/fuelEntryPending'
 import type { SyncNotice } from '@/services/offline/syncNoticesStorage'
 import { useSyncNotices } from '@/services/offline/useSyncNotices'
+import { discardOutboxItem } from '@/services/outbox/discardOutboxItem'
 import { useOutboxItems } from '@/services/outbox/useOutboxSync'
 import { useToastService } from '@/services/Toast/useToast'
 
@@ -39,7 +39,7 @@ export function SyncNotices({ routingId }: { routingId: string }) {
     if (descartando.current) return
     descartando.current = true
     try {
-      await discardPendingFuelEntry(id)
+      await discardOutboxItem(id)
     } catch {
       showToast({ message: 'Não foi possível descartar. Tente de novo.', type: 'error' })
     } finally {

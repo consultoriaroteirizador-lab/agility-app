@@ -15,7 +15,7 @@ jest.mock('@/services/offline/useSyncNotices', () => ({
     useSyncNotices: () => ({ notices: mockNotices, dismiss: mockDismiss }),
 }));
 const mockDiscard = jest.fn().mockResolvedValue(undefined);
-jest.mock('@/domain/agility/fuelEntry/fuelEntryPending', () => ({ discardPendingFuelEntry: (...a: unknown[]) => mockDiscard(...a) }));
+jest.mock('@/services/outbox/discardOutboxItem', () => ({ discardOutboxItem: (...a: unknown[]) => mockDiscard(...a) }));
 jest.mock('@/services/Toast/useToast', () => ({ useToastService: () => ({ showToast: jest.fn() }) }));
 jest.mock('@/services/outbox/useOutboxSync', () => ({ useOutboxItems: () => mockFailed }));
 jest.mock('react-native-webview', () => ({ WebView: () => null }));

@@ -1,4 +1,4 @@
-import { deleteOutboxFiles, getOutboxStore } from '@/services/outbox';
+import { discardOutboxItem } from '@/services/outbox';
 import type { OutboxItem } from '@/services/outbox';
 
 import { FUEL_LABEL } from './fuelEntryDisplay';
@@ -36,15 +36,7 @@ export function toPendingFuelEntry(item: OutboxItem): PendingFuelEntry {
     return { id: item.id, failed: item.status === 'FAILED', lastError: item.lastError, detail: readDetail(item.payload) };
 }
 
-/**
- * Descarta o lançamento: a linha da fila e as cópias das fotos. Falha ao apagar a linha sobe (nada mudou, o
- * motorista pode tentar de novo); falha ao apagar as fotos depois disso é engolida, a linha já saiu.
- */
-export async function discardPendingFuelEntry(id: string): Promise<void> {
-    await getOutboxStore().discard(id);
-    try {
-        await deleteOutboxFiles(id);
-    } catch (e) {
-        if (__DEV__) console.warn('Fotos do lançamento descartado não foram apagadas', id, e);
-    }
+/** Descarta o lançamento: a linha da fila e as cópias das fotos (o descarte genérico da fila, com o nome do histórico). */
+export function discardPendingFuelEntry(id: string): Promise<void> {
+    return discardOutboxItem(id);
 }
