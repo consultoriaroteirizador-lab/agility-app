@@ -57,14 +57,14 @@ export function useOutboxSync(): void {
   }, [owner])
 }
 
-/** Itens do dono atual (PENDING e FAILED) de um tipo, atualizados a cada mudança na fila. */
-export function useOutboxItems(kind: OutboxKind): OutboxItem[] {
+/** Itens do dono atual (PENDING e FAILED) de um tipo (ou de todos, sem `kind`), atualizados a cada mudança na fila. */
+export function useOutboxItems(kind?: OutboxKind): OutboxItem[] {
   const owner = useOutboxOwner()
   const [items, setItems] = useState<OutboxItem[]>([])
 
   const reload = useCallback(async () => {
     if (!owner) return []
-    return (await getOutboxStore().list(owner)).filter(i => i.kind === kind)
+    return (await getOutboxStore().list(owner)).filter(i => kind === undefined || i.kind === kind)
   }, [owner, kind])
 
   useEffect(() => {

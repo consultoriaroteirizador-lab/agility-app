@@ -30,6 +30,7 @@ import {
   InsucessoRowItem,
   DevolucaoAoCdCard,
   ComposicaoDaRota,
+  SyncNotices,
 } from './_components'
 import { MapaParadasModal } from './_components/MapaParadasModal'
 import { TransferLegExecution } from './_components/TransferLegExecution'
@@ -454,6 +455,7 @@ function RotaDetalhadaContent() {
           onPress={() => setMapaVisible(true)}
         />
       </Box>
+      <SyncNotices routingId={routing.id} />
       {/* Prévia da rota a iniciar: as paradas aparecem abaixo e o início fica à mão, no topo.
           No rodapé, o RouteActions só aparece quando não sobra parada pendente. */}
       {routing.isAssigned && !routing.isInProgress && <RouteActions />}

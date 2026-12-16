@@ -43,6 +43,8 @@ export type {
 export { InsucessoRowItem } from './InsucessoRowItem'
 export type { InsucessoRowItemProps } from './InsucessoRowItem'
 
+export { SyncNotices } from './SyncNotices'
+
 export { DevolucaoAoCdCard } from './DevolucaoAoCdCard'
 export type { DevolucaoAoCdCardProps } from './DevolucaoAoCdCard'
 

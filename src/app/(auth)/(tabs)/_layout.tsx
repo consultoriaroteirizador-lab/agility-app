@@ -1,9 +1,14 @@
+import { View } from 'react-native';
+
 import { Tabs } from 'expo-router';
 
 import { CustomTabBar } from '@/components/CustomTabBar/CustomTabBar';
+import { OfflineBanner } from '@/components/OfflineBanner';
 
 export default function TabsLayout() {
   return (
+    <View style={{ flex: 1 }}>
+    <OfflineBanner />
     <Tabs
       tabBar={(props) => <CustomTabBar {...props} />}
       screenOptions={{
@@ -49,5 +54,6 @@ export default function TabsLayout() {
         }}
       />
     </Tabs>
+    </View>
   );
 }
