@@ -26,7 +26,7 @@ const blob = (owner: string, key: unknown[], data: unknown): PersistedClient => 
   timestamp: Date.now(),
   clientState: {
     mutations: [],
-    queries: [{ queryKey: key, queryHash: JSON.stringify(key), state: { data, dataUpdateCount: 1, dataUpdatedAt: Date.now(), error: null, errorUpdateCount: 0, errorUpdatedAt: 0, fetchFailureCount: 0, fetchFailureReason: null, fetchMeta: null, isInvalidated: false, status: 'success', fetchStatus: 'idle' } }],
+    queries: [{ dehydratedAt: Date.now(), queryKey: key, queryHash: JSON.stringify(key), state: { data, dataUpdateCount: 1, dataUpdatedAt: Date.now(), error: null, errorUpdateCount: 0, errorUpdatedAt: 0, fetchFailureCount: 0, fetchFailureReason: null, fetchMeta: null, isInvalidated: false, status: 'success', fetchStatus: 'idle' } }],
   },
 })
 
