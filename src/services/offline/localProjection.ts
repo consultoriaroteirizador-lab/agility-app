@@ -5,6 +5,8 @@ import { getOutboxStore } from '@/services/outbox/getOutboxStore'
 import { subscribeOutbox } from '@/services/outbox/outboxEvents'
 import type { OutboxItem, OutboxKind, OutboxStore } from '@/services/outbox/outboxTypes'
 
+import { NOT_AN_ID } from './routePersistPolicy'
+
 /** As ações da rota que o motorista faz sem rede; uma por endpoint online (o back aplica pelo mesmo método). */
 export const ROUTE_ACTION_KINDS = [
   'ROUTING_START',
@@ -176,7 +178,6 @@ function withResult(data: unknown, project: (result: unknown) => unknown): unkno
   return result === envelope.result ? data : { ...envelope, result }
 }
 
-const NOT_AN_ID = new Set(['routing', 'pending', 'broadcasting', 'in-progress', 'count', 'summary', 'return-manifest', 'my-routings', 'map-data', 'pending-returns', 'non-delivered'])
 
 const isId = (part: unknown): part is string => typeof part === 'string' && !NOT_AN_ID.has(part)
 

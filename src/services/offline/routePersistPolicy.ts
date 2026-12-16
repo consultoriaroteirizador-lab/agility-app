@@ -16,7 +16,23 @@ import {
  */
 const ANY = '*'
 
-const NOT_AN_ID = new Set(['broadcasting', 'in-progress', 'pending', 'count', 'summary', 'return-manifest', 'my-routings', 'map-data', 'pending-returns', 'non-delivered', 'routing'])
+/**
+ * As palavras que ocupam a posição do id em chaves de rota e de parada (`['routings', 'broadcasting']`,
+ * `['services', 'routing', rid]`). Uma lista só: a persistência e a projeção local precisam concordar sobre o que é id.
+ */
+export const NOT_AN_ID: ReadonlySet<string> = new Set([
+  'broadcasting',
+  'in-progress',
+  'pending',
+  'count',
+  'summary',
+  'return-manifest',
+  'my-routings',
+  'map-data',
+  'pending-returns',
+  'non-delivered',
+  'routing',
+])
 
 /**
  * O que a tela da rota lê e precisa sobreviver a fechar o app sem rede. Fora daqui nada é gravado:
