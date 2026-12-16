@@ -285,12 +285,13 @@ interface ParadaProviderProps {
 /**
  * Busca pelo cache do React Query sem nunca travar: `networkMode: 'always'` faz o `fetchQuery` tentar a
  * request mesmo com o `onlineManager` offline (por padrão ele pausaria e a promessa nunca resolveria).
- * Dado fresco (dentro do `staleTime` do client) volta do cache sem request. Se a request falha por rede,
+ * `staleTime: 0`: online sempre busca (o cache de 5 min do client serviria linhas já conferidas como
+ * pendentes). Se a request falha por rede,
  * usa o que já está no cache; sem cache, repassa o erro como sempre foi.
  */
 async function fetchComCache<T>(client: QueryClient, queryKey: readonly unknown[], queryFn: () => Promise<T>): Promise<T> {
   try {
-    return await client.fetchQuery({ queryKey, queryFn, networkMode: 'always', retry: false });
+    return await client.fetchQuery({ queryKey, queryFn, networkMode: 'always', retry: false, staleTime: 0 });
   } catch (error) {
     if (erroDeRede(error) || erroTransitorio(error)) {
       const emCache = client.getQueryData<T>(queryKey);
@@ -667,7 +668,15 @@ export function ParadaProvider({ children, serviceId, rotaId }: ParadaProviderPr
       lineId,
       data,
       confirmed: () => confirmedLinesRef.current.get(lineId),
-      onConfirmed: (line) => { confirmedLinesRef.current.set(lineId, line); },
+      onConfirmed: (line) => {
+        confirmedLinesRef.current.set(lineId, line);
+        // O cache lido sem rede (mesma chave de `useGetServiceLines`) acompanha o check; sem invalidar,
+        // que pausaria offline. Só remenda a entrada que já existe, no formato cru da resposta.
+        queryClient.setQueryData<{ result?: ServiceLine[] }>(
+          ['serviceLines', serviceId, lineRoute(serviceType)],
+          (old) => (old?.result ? { ...old, result: old.result.map((l) => (l.id === lineId ? line : l)) } : old),
+        );
+      },
       marker: new Date().toISOString(),
       update: setLinesState,
       send: () => checkLineAsync({ serviceId, serviceType, lineId, data }),
@@ -675,7 +684,7 @@ export function ParadaProvider({ children, serviceId, rotaId }: ParadaProviderPr
     });
 
     return true;
-  }, [serviceId, service?.serviceType, checkLineAsync, showToast]);
+  }, [serviceId, service?.serviceType, checkLineAsync, showToast, queryClient]);
 
   // Função para marcar check como completo
   const completeCheck = useCallback(() => {

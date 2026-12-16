@@ -12,6 +12,7 @@ import { ParadaProvider, useParada } from '../ParadaContext';
 
 const mockGetLines = jest.fn();
 const mockFindOne = jest.fn();
+const mockCheckLineAsync = jest.fn();
 
 jest.mock('@/domain/agility/service/serviceService', () => ({
     serviceService: { getLines: (...a: unknown[]) => mockGetLines(...a) },
@@ -24,7 +25,7 @@ const mockService = { id: 's1', serviceType: 'DELIVERY', status: 'PENDING', form
 jest.mock('@/domain/agility/service/useCase', () => ({
     useFindOneService: () => ({ service: mockService, isLoading: false, isError: false, isRefetching: false }),
     useFindServicesByRoutingId: () => ({ services: [] }),
-    useCheckLine: () => ({ checkLineAsync: jest.fn() }),
+    useCheckLine: () => ({ checkLineAsync: (...a: unknown[]) => mockCheckLineAsync(...a) }),
     useGetServiceDraft: () => ({ draft: null, draftUpdatedAt: null, isFetched: true }),
     useSaveServiceDraft: () => ({ saveDraft: jest.fn() }),
 }));
@@ -61,9 +62,48 @@ describe('ParadaContext: linhas e formulários pelo cache', () => {
     let client: QueryClient;
     beforeEach(() => {
         jest.clearAllMocks();
-        client = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity, retry: false } } });
+        client = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity, retry: false, staleTime: 1000 * 60 * 5 } } });
     });
     afterEach(() => client.clear());
+
+    const montar = async () => {
+        await act(async () => {
+            TestRenderer.create(
+                <QueryClientProvider client={client}>
+                    <ParadaProvider serviceId="s1" rotaId="r1">
+                        <Probe />
+                    </ParadaProvider>
+                </QueryClientProvider>,
+            );
+        });
+        await act(async () => {});
+    };
+
+    it('online, o cache não vale: mostra o que a API devolve', async () => {
+        client.setQueryData(['serviceLines', 's1', 'items'], { success: true, result: [linha] });
+        mockGetLines.mockResolvedValue({ success: true, result: [{ ...linha, id: 'l2' }] });
+        mockFindOne.mockResolvedValue({ success: true, result: grupo });
+
+        await montar();
+
+        expect(ctx.linesState.lines.map((l) => l.id)).toEqual(['l2']);
+    });
+
+    it('depois de um check com sucesso, a linha do cache fica conferida', async () => {
+        client.setQueryData(['serviceLines', 's1', 'items'], { success: true, result: [{ ...linha, status: 'PENDING' }] });
+        mockGetLines.mockRejectedValue(semRede);
+        mockFindOne.mockRejectedValue(semRede);
+        mockCheckLineAsync.mockResolvedValue({});
+
+        await montar();
+        await act(async () => {
+            await ctx.checkLine('l1', { status: 'CHECKED' });
+        });
+        await act(async () => {});
+
+        const emCache = client.getQueryData<{ result: { id: string; status: string }[] }>(['serviceLines', 's1', 'items']);
+        expect(emCache?.result[0].status).toBe('CHECKED');
+    });
 
     it('sem rede, mostra as linhas e os formulários que estão no cache', async () => {
         client.setQueryData(['serviceLines', 's1', 'items'], { success: true, result: [linha] });
