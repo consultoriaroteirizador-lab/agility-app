@@ -21,6 +21,8 @@ import { goChanceTemporaryPasswordScreen, goHomeScreen, goLoginScreen, goRegiste
 import { NotificationProvider, useAuthCredentialsService } from '@/services';
 import { AuthCredentialsProvider } from '@/services/authCredentials/Providers/AuthCredentialsProvider';
 import { setupOnlineManager } from '@/services/network/onlineManagerSetup';
+import { PersistedQueryGate } from '@/services/offline/PersistedQueryGate';
+import { clearPersistedQueryCache } from '@/services/offline/queryPersister';
 import { TenantProvider } from '@/services/tenantStorage/Providers/TenantProvider';
 import { theme } from '@/theme';
 
@@ -69,6 +71,7 @@ function InitialLayout() {
 
     if (isLogout || isLogin) {
       clearQueryCache();
+      void clearPersistedQueryCache();
       if (__DEV__) console.log(`[Auth] Cache do React Query limpo (${isLogout ? 'logout' : 'login'})`);
     }
 
@@ -126,8 +129,11 @@ function InitialLayout() {
   if (isLoadingAuthStart) {
     return <Box flex={1} alignItems='center' justifyContent='center'><ActivityIndicator /></Box>;
   }
+  // O cache da rota só é gravado/lido com sessão (dono conhecido) e depois do boot da auth.
   return (
-    <Slot />
+    <PersistedQueryGate>
+      <Slot />
+    </PersistedQueryGate>
   );
 }
 
