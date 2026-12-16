@@ -68,6 +68,40 @@ const ROUTING_RANK: Record<string, number> = {
 
 type Rank = Record<string, number>
 
+/**
+ * As telas leem os booleanos que o back calcula a partir do status (`isCompleted`, `isInProgress`...), não só o
+ * `status`: a projeção reescreve os dois juntos, com a mesma regra do back (`service.entity` / `routing.entity`).
+ * `isCanceled`/`isCancelled` nunca são tocados (a projeção não cobre cancelada).
+ */
+type Flags = Record<string, boolean>
+
+function serviceFlags(status: string): Flags {
+  return {
+    isPending: status === 'PENDING',
+    isAssigned: status === 'ASSIGNED',
+    isInProgress: status === 'IN_PROGRESS',
+    isInAttendance: status === 'IN_ATTENDANCE',
+    isCompleted: status === 'COMPLETED',
+    isFailed: status === 'FAILED',
+  }
+}
+
+function routingFlags(status: string): Flags {
+  return {
+    isAssigned: status === 'ASSIGNED',
+    isInProgress: status === 'IN_PROGRESS',
+    isCompleted: status === 'COMPLETED',
+  }
+}
+
+interface Spec {
+  rank: Rank
+  flags: (status: string) => Flags
+}
+
+const SERVICE_SPEC: Spec = { rank: SERVICE_RANK, flags: serviceFlags }
+const ROUTING_SPEC: Spec = { rank: ROUTING_RANK, flags: routingFlags }
+
 function rankOf(rank: Rank, status: unknown): number {
   if (status === undefined || status === null) return 0
   return typeof status === 'string' && status in rank ? rank[status] : Number.POSITIVE_INFINITY
@@ -98,10 +132,10 @@ function effectsOf(actions: Iterable<RouteActionTarget>): Effects {
   return { services, routings }
 }
 
-type Entity = { id?: unknown; status?: unknown; __pendingSync?: boolean }
+type Entity = { id?: unknown; status?: unknown; __pendingSync?: boolean; [flag: string]: unknown }
 
 /** Devolve a MESMA referência quando nada muda: é o que impede o laço com o observador do cache. */
-function projectEntity(entity: unknown, effects: Map<string, string | undefined>, rank: Rank, strip: boolean): unknown {
+function projectEntity(entity: unknown, effects: Map<string, string | undefined>, spec: Spec, strip: boolean): unknown {
   if (!entity || typeof entity !== 'object') return entity
   const e = entity as Entity
   const id = typeof e.id === 'string' ? e.id : undefined
@@ -113,16 +147,21 @@ function projectEntity(entity: unknown, effects: Map<string, string | undefined>
     return entity
   }
   const target = effects.get(id)
-  const status = target !== undefined && rankOf(rank, e.status) <= rankOf(rank, target) ? target : e.status
-  if (status === e.status && e.__pendingSync === true) return entity
-  return { ...e, status, __pendingSync: true }
+  if (target === undefined || rankOf(spec.rank, e.status) > rankOf(spec.rank, target)) {
+    // Só a marca: o status do servidor (mais adiante, cancelado, desconhecido) fica como veio, com os booleanos dele.
+    return e.__pendingSync === true ? entity : { ...e, __pendingSync: true }
+  }
+  const flags = spec.flags(target)
+  const same = e.status === target && e.__pendingSync === true && Object.keys(flags).every(k => e[k] === flags[k])
+  if (same) return entity
+  return { ...e, status: target, ...flags, __pendingSync: true }
 }
 
-function projectList(list: unknown, effects: Map<string, string | undefined>, rank: Rank, strip: boolean): unknown {
+function projectList(list: unknown, effects: Map<string, string | undefined>, spec: Spec, strip: boolean): unknown {
   if (!Array.isArray(list)) return list
   let changed = false
   const next = list.map(item => {
-    const projected = projectEntity(item, effects, rank, strip)
+    const projected = projectEntity(item, effects, spec, strip)
     if (projected !== item) changed = true
     return projected
   })
@@ -149,22 +188,22 @@ function projectQueryData(key: readonly unknown[], data: unknown, effects: Effec
   const [root, second, third] = key
   if (root === KEY_SERVICES) {
     if (key.length === 2 && isId(second)) {
-      return withResult(data, r => ((r as Entity | null)?.id === second ? projectEntity(r, effects.services, SERVICE_RANK, strip) : r))
+      return withResult(data, r => ((r as Entity | null)?.id === second ? projectEntity(r, effects.services, SERVICE_SPEC, strip) : r))
     }
-    if (key.length === 3 && second === 'routing') return withResult(data, r => projectList(r, effects.services, SERVICE_RANK, strip))
+    if (key.length === 3 && second === 'routing') return withResult(data, r => projectList(r, effects.services, SERVICE_SPEC, strip))
     return data
   }
   if (root === KEY_ROUTINGS) {
     if (key.length === 2 && isId(second)) {
-      return withResult(data, r => ((r as Entity | null)?.id === second ? projectEntity(r, effects.routings, ROUTING_RANK, strip) : r))
+      return withResult(data, r => ((r as Entity | null)?.id === second ? projectEntity(r, effects.routings, ROUTING_SPEC, strip) : r))
     }
-    if (second === 'my-routings') return withResult(data, r => projectList(r, effects.routings, ROUTING_RANK, strip))
+    if (second === 'my-routings') return withResult(data, r => projectList(r, effects.routings, ROUTING_SPEC, strip))
     if (second === 'map-data' && key.length === 3 && isId(third)) {
       return withResult(data, r => {
         if (!r || typeof r !== 'object') return r
         const map = r as Entity & { services?: unknown }
-        const routing = map.id === third ? (projectEntity(map, effects.routings, ROUTING_RANK, strip) as typeof map) : map
-        const services = projectList(map.services, effects.services, SERVICE_RANK, strip)
+        const routing = map.id === third ? (projectEntity(map, effects.routings, ROUTING_SPEC, strip) as typeof map) : map
+        const services = projectList(map.services, effects.services, SERVICE_SPEC, strip)
         if (routing === map && services === map.services) return r
         return { ...routing, services }
       })

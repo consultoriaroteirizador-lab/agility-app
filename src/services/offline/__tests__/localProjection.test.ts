@@ -29,6 +29,17 @@ function seedRoute(qc: QueryClient) {
 }
 
 type Entity = { id: string; status: string; __pendingSync?: boolean }
+
+/** Os booleanos que o back calcula a partir do status, como a projeção os reescreve. */
+const svcFlags = (status: string) => ({
+  isPending: status === 'PENDING',
+  isAssigned: status === 'ASSIGNED',
+  isInProgress: status === 'IN_PROGRESS',
+  isInAttendance: status === 'IN_ATTENDANCE',
+  isCompleted: status === 'COMPLETED',
+  isFailed: status === 'FAILED',
+})
+const rtFlags = (status: string) => ({ isAssigned: status === 'ASSIGNED', isInProgress: status === 'IN_PROGRESS', isCompleted: status === 'COMPLETED' })
 const one = (qc: QueryClient, key: unknown[]) => (qc.getQueryData(key) as { result: Entity }).result
 const list = (qc: QueryClient, key: unknown[]) => (qc.getQueryData(key) as { result: Entity[] }).result
 const mapData = (qc: QueryClient) => (qc.getQueryData(['routings', 'map-data', 'r1']) as { result: Entity & { services: Entity[] } }).result
@@ -48,12 +59,12 @@ describe('applyLocalAction: a projeção de cada tipo', () => {
     ['SERVICE_OCCURRENCE', 'FAILED'],
   ])('%s → parada %s, na parada, na lista da rota e no mapa, com __pendingSync', (kind, status) => {
     applyLocalAction(qc, { kind, routingId: 'r1', serviceId: 's1' })
-    expect(one(qc, ['services', 's1'])).toEqual({ id: 's1', status, identificationCode: 'P-1', __pendingSync: true })
+    expect(one(qc, ['services', 's1'])).toEqual({ id: 's1', status, identificationCode: 'P-1', ...svcFlags(status), __pendingSync: true })
     expect(list(qc, ['services', 'routing', 'r1'])).toEqual([
-      { id: 's1', status, __pendingSync: true },
+      { id: 's1', status, ...svcFlags(status), __pendingSync: true },
       { id: 's2', status: 'ASSIGNED' },
     ])
-    expect(mapData(qc).services[0]).toEqual({ id: 's1', status, __pendingSync: true })
+    expect(mapData(qc).services[0]).toEqual({ id: 's1', status, ...svcFlags(status), __pendingSync: true })
     expect(mapData(qc).services[1]).toEqual({ id: 's2', status: 'ASSIGNED' })
     // A rota não muda
     expect(one(qc, ['routings', 'r1'])).toEqual({ id: 'r1', status: 'ASSIGNED' })
@@ -64,12 +75,12 @@ describe('applyLocalAction: a projeção de cada tipo', () => {
     ['ROUTING_COMPLETE', 'COMPLETED'],
   ])('%s → rota %s, na rota, na lista de rotas e no mapa', (kind, status) => {
     applyLocalAction(qc, { kind, routingId: 'r1' })
-    expect(one(qc, ['routings', 'r1'])).toEqual({ id: 'r1', status, __pendingSync: true })
+    expect(one(qc, ['routings', 'r1'])).toEqual({ id: 'r1', status, ...rtFlags(status), __pendingSync: true })
     expect(list(qc, ['routings', 'my-routings', undefined])).toEqual([
-      { id: 'r1', status, __pendingSync: true },
+      { id: 'r1', status, ...rtFlags(status), __pendingSync: true },
       { id: 'r2', status: 'ASSIGNED' },
     ])
-    expect(mapData(qc).status).toBe(status)
+    expect(mapData(qc)).toMatchObject({ status, ...rtFlags(status) })
     expect(one(qc, ['services', 's1']).status).toBe('ASSIGNED')
   })
 
@@ -104,6 +115,29 @@ describe('applyLocalAction: a projeção de cada tipo', () => {
     expect(list(qc, ['services', 'routing', 'r2'])[0].status).toBe('COMPLETED')
   })
 
+  it('os booleanos do back acompanham o status projetado; isCanceled não é tocado', () => {
+    qc.setQueryData(['services', 's1'], { result: { id: 's1', status: 'IN_ATTENDANCE', ...svcFlags('IN_ATTENDANCE'), isCanceled: false } })
+    applyLocalAction(qc, { kind: 'SERVICE_COMPLETION', routingId: 'r1', serviceId: 's1' })
+    expect(one(qc, ['services', 's1'])).toEqual({ id: 's1', status: 'COMPLETED', ...svcFlags('COMPLETED'), isCanceled: false, __pendingSync: true })
+  })
+
+  it('status do servidor mais adiante ou cancelado: os booleanos dele ficam como vieram', () => {
+    qc.setQueryData(['services', 's1'], { result: { id: 's1', status: 'COMPLETED', ...svcFlags('COMPLETED') } })
+    applyLocalAction(qc, { kind: 'SERVICE_START', routingId: 'r1', serviceId: 's1' })
+    expect(one(qc, ['services', 's1'])).toEqual({ id: 's1', status: 'COMPLETED', ...svcFlags('COMPLETED'), __pendingSync: true })
+
+    qc.setQueryData(['services', 's1'], { result: { id: 's1', status: 'CANCELED', ...svcFlags('CANCELED'), isCanceled: true } })
+    applyLocalAction(qc, { kind: 'SERVICE_COMPLETION', routingId: 'r1', serviceId: 's1' })
+    expect(one(qc, ['services', 's1'])).toEqual({ id: 's1', status: 'CANCELED', ...svcFlags('CANCELED'), isCanceled: true, __pendingSync: true })
+  })
+
+  it('reaplicar a mesma ação não troca a referência (sem laço com o observador)', () => {
+    applyLocalAction(qc, { kind: 'SERVICE_COMPLETION', routingId: 'r1', serviceId: 's1' })
+    const before = qc.getQueryData(['services', 's1'])
+    applyLocalAction(qc, { kind: 'SERVICE_COMPLETION', routingId: 'r1', serviceId: 's1' })
+    expect(qc.getQueryData(['services', 's1'])).toBe(before)
+  })
+
   it('chave sem dado no cache: não cria nada', () => {
     const empty = new QueryClient()
     applyLocalAction(empty, { kind: 'SERVICE_START', routingId: 'r1', serviceId: 's1' })
@@ -136,10 +170,10 @@ describe('watchPendingRouteActions: a projeção sobrevive ao dado do servidor e
 
     // Refetch ao reconectar, correndo com a drenagem: o servidor ainda não sabe da conclusão.
     await qc.fetchQuery({ queryKey: ['services', 's1'], queryFn: async () => ({ result: { id: 's1', status: 'IN_ATTENDANCE' } }) })
-    expect(one(qc, ['services', 's1'])).toEqual({ id: 's1', status: 'COMPLETED', __pendingSync: true })
+    expect(one(qc, ['services', 's1'])).toEqual({ id: 's1', status: 'COMPLETED', ...svcFlags('COMPLETED'), __pendingSync: true })
 
     qc.setQueryData(['services', 'routing', 'r1'], { result: [{ id: 's1', status: 'IN_ATTENDANCE' }] })
-    expect(list(qc, ['services', 'routing', 'r1'])[0]).toEqual({ id: 's1', status: 'COMPLETED', __pendingSync: true })
+    expect(list(qc, ['services', 'routing', 'r1'])[0]).toEqual({ id: 's1', status: 'COMPLETED', ...svcFlags('COMPLETED'), __pendingSync: true })
 
     await store.markSent('a1')
     await flush()
@@ -161,7 +195,7 @@ describe('watchPendingRouteActions: a projeção sobrevive ao dado do servidor e
     await enqueue('a1', 'ROUTING_START')
     stop = watchPendingRouteActions(qc, 't:u', store)
     await flush()
-    expect(one(qc, ['routings', 'r1'])).toEqual({ id: 'r1', status: 'IN_PROGRESS', __pendingSync: true })
+    expect(one(qc, ['routings', 'r1'])).toEqual({ id: 'r1', status: 'IN_PROGRESS', ...rtFlags('IN_PROGRESS'), __pendingSync: true })
   })
 
   /** O disco tinha `data`; a query já existe vazia (o useQuery montou antes de o persister terminar de ler). */
@@ -179,7 +213,7 @@ describe('watchPendingRouteActions: a projeção sobrevive ao dado do servidor e
     stop = watchPendingRouteActions(qc, 't:u', store)
     await flush()
     restoreInto(qc, ['services', 's1'], { result: { id: 's1', status: 'IN_ATTENDANCE' } })
-    expect(one(qc, ['services', 's1'])).toEqual({ id: 's1', status: 'COMPLETED', __pendingSync: true })
+    expect(one(qc, ['services', 's1'])).toEqual({ id: 's1', status: 'COMPLETED', ...svcFlags('COMPLETED'), __pendingSync: true })
   })
 
   it('restauração do disco com marca de um item já enviado: a marca sai', async () => {
@@ -207,7 +241,7 @@ describe('watchPendingRouteActions: a projeção sobrevive ao dado do servidor e
     expect(one(qc, ['services', 's1']).__pendingSync).toBe(true)
 
     settleRouteAction(qc, 'a1')
-    expect(one(qc, ['services', 's1'])).toEqual({ id: 's1', status: 'COMPLETED' })
+    expect(one(qc, ['services', 's1'])).toEqual({ id: 's1', status: 'COMPLETED', ...svcFlags('COMPLETED') })
 
     // Uma releitura da fila (a linha ainda está lá até o markSent) não traz o item de volta.
     await store.bumpAttempt('a1', 'x')
@@ -223,7 +257,7 @@ describe('watchPendingRouteActions: a projeção sobrevive ao dado do servidor e
     await flush()
     qc.setQueryData(['services', 's1'], { result: { id: 's1', status: 'ASSIGNED' } })
     settleRouteAction(qc, 'a1')
-    expect(one(qc, ['services', 's1'])).toEqual({ id: 's1', status: 'IN_PROGRESS', __pendingSync: true })
+    expect(one(qc, ['services', 's1'])).toEqual({ id: 's1', status: 'IN_PROGRESS', ...svcFlags('IN_PROGRESS'), __pendingSync: true })
   })
 
   it('trackPendingRouteAction: a ação enfileirada agora já é reaplicada sobre o próximo dado do servidor', async () => {
