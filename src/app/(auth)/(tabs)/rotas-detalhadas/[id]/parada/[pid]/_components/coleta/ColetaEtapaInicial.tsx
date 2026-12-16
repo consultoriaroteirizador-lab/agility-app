@@ -5,7 +5,7 @@ import { router } from 'expo-router';
 import { Box, Button, ScreenBase, Text } from '@/components';
 import { ButtonBack } from '@/components/Button/ButtonBack';
 import { formatAddressFull, formatAddressStreetNumber } from '@/domain/agility/address/dto';
-import { resolveCodeRequirement } from '@/domain/agility/service/codeGate';
+import { codeLooksValid, resolveCodeRequirement } from '@/domain/agility/service/codeGate';
 import { formatHHmm } from '@/functions';
 import { useToastService } from '@/services/Toast/useToast';
 import { measure } from '@/theme';
@@ -65,7 +65,7 @@ export function ColetaEtapaInicial() {
         }
 
         if (pickupGate.required) {
-            const pickupCodeFilled = pickupCode.trim().length === 4;
+            const pickupCodeFilled = codeLooksValid(pickupCode.trim());
             const pending = !pickupCodeFilled && !(pickupGate.allowBypass && pickupBypassValid);
             if (pending) {
                 showToast({ message: 'Informe o código de retirada ou o motivo.', type: 'error' });

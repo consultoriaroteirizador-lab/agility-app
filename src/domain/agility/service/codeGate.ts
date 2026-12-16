@@ -1,3 +1,4 @@
+import { isValidDamm } from './damm'
 import type { ServiceResponse } from './dto/response/service.response'
 import { ServiceType } from './dto/types'
 
@@ -11,6 +12,20 @@ export interface CodeRequirement {
     required: boolean
     /** Se a empresa permite bypass do código (independente de `required`). */
     allowBypass: boolean
+    /** Se a empresa permite conferir o código offline (só a forma, pelo dígito verificador). */
+    allowOfflineCheck: boolean
+}
+
+/**
+ * Confere só a FORMA do código digitado (o app nunca recebe o código nem hash dele).
+ * Decide pelo tamanho primeiro: 4 dígitos é legado (sem verificador, vale sem conferência);
+ * 5 dígitos confere o verificador de Damm; qualquer outra coisa é inválida.
+ * Não usar `isValidDamm` sozinho: ele aceita qualquer tamanho >= 2.
+ */
+export function codeLooksValid(code: string): boolean {
+    if (/^\d{4}$/.test(code)) return true
+    if (/^\d{5}$/.test(code)) return isValidDamm(code)
+    return false
 }
 
 /**
@@ -40,15 +55,16 @@ export function resolveCodeRequirement(
     const confirmationCode = service?.confirmationCode
 
     if (!serviceType || !confirmationCode) {
-        return { required: false, allowBypass: false }
+        return { required: false, allowBypass: false, allowOfflineCheck: false }
     }
 
     const allowBypass = confirmationCode.allowCodeBypass ?? false
+    const allowOfflineCheck = confirmationCode.allowOfflineCheck ?? false
 
     const required =
         leg === 'PICKUP'
             ? !!confirmationCode.requirePickupCode && PICKUP_CHECKPOINT_TYPES.has(serviceType)
             : !!confirmationCode.requireDeliveryCode && DELIVERY_CHECKPOINT_TYPES.has(serviceType)
 
-    return { required, allowBypass }
+    return { required, allowBypass, allowOfflineCheck }
 }
