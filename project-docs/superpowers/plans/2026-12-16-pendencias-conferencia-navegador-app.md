@@ -9,13 +9,14 @@ Nenhum dos três itens bloqueou o teste. Todos são menores e cada um vira uma f
 
 **O que se viu:** a rota 0000436 foi aberta digitando `/rotas-detalhadas/<id>` no navegador.
 - A tela ficou em "Carregando rota..." mais de 20 s.
-- Depois do clique, o app não fez nenhuma chamada a `GET /routings/<id>`. A lista de recursos do navegador mostrou só `/routings/broadcasting`, repetido.
+- No carregamento direto, `GET /routings/<id>` e `GET /services?routingId=<id>` responderam 200, e mesmo assim a tela não saiu do carregando.
+- Voltando à lista e tocando de novo no card, o app não fez chamada nova: a lista de recursos do navegador mostrou só `/routings/broadcasting`, repetido.
 - Recarregando o app em `/` e abrindo a rota pela lista, ela carregou na hora.
 
 **Onde olhar:**
 - `src/app/(auth)/(tabs)/rotas-detalhadas/[id]/index.tsx`: `if (loading) return <LoadingState />`.
 - `_hooks/useRouteDetails.ts`: `loading = isLoadingRouting || isLoadingServices`.
-- Suspeita a confirmar: a query ficou pausada ou desabilitada, sem buscar. Uma causa possível é a ordem de montagem do deep link, com o `rotaId` ou a sessão chegando depois da query.
+- Suspeita a confirmar: o estado de carregamento não é atualizado depois da resposta, ou fica preso num cache de query. Uma causa possível é a ordem de montagem do deep link, com o `rotaId` ou a sessão chegando depois da query.
 
 **Pronto quando:** abrir `/rotas-detalhadas/<id>` direto carrega a rota, ou leva a uma tela de erro com saída. Nunca fica preso no carregando.
 
