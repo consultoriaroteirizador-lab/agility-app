@@ -14,6 +14,9 @@ let mockFailed: unknown[] = [];
 jest.mock('@/services/offline/useSyncNotices', () => ({
     useSyncNotices: () => ({ notices: mockNotices, dismiss: mockDismiss }),
 }));
+const mockDiscard = jest.fn().mockResolvedValue(undefined);
+jest.mock('@/domain/agility/fuelEntry/fuelEntryPending', () => ({ discardPendingFuelEntry: (...a: unknown[]) => mockDiscard(...a) }));
+jest.mock('@/services/Toast/useToast', () => ({ useToastService: () => ({ showToast: jest.fn() }) }));
 jest.mock('@/services/outbox/useOutboxSync', () => ({ useOutboxItems: () => mockFailed }));
 jest.mock('react-native-webview', () => ({ WebView: () => null }));
 jest.mock('react-native-background-geolocation', () => ({ __esModule: true, default: { ready: jest.fn(), onLocation: jest.fn(), removeListeners: jest.fn() } }));
@@ -43,6 +46,7 @@ describe('SyncNotices', () => {
         mockNotices = [];
         mockFailed = [];
         mockDismiss.mockClear();
+        mockDiscard.mockClear();
     });
 
     it('sem avisos nem falhas não renderiza nada', () => {
@@ -80,5 +84,24 @@ describe('SyncNotices', () => {
         const json = JSON.stringify(render().toJSON());
         expect(json).toContain('Não enviado: Parada já concluída');
         expect(json).not.toContain('Outra rota');
+    });
+
+    it("aviso com message da central mostra a frase dela", () => {
+        mockNotices = [{ ...base, id: "s1:REVIEW:1", kind: "RESOLVED", message: "A central revisou a parada P-1: mantida." }];
+        expect(JSON.stringify(render().toJSON())).toContain("A central revisou a parada P-1: mantida.");
+    });
+
+    it("Descartar tira a ação com falha da fila e a linha some", async () => {
+        mockFailed = [{ id: "f1", kind: "SERVICE_START", status: "FAILED", lastError: "Recusada", payload: { routingId: "r1" } }];
+        const r = render();
+        await act(async () => {
+            r.root.findByProps({ testID: "descartar-f1" }).props.onPress();
+            r.root.findByProps({ testID: "descartar-f1" }).props.onPress();
+        });
+        expect(mockDiscard).toHaveBeenCalledTimes(1);
+        expect(mockDiscard).toHaveBeenCalledWith("f1");
+        mockFailed = [];
+        act(() => r.update(<ThemeProvider theme={theme}><SyncNotices routingId="r1" /></ThemeProvider>));
+        expect(JSON.stringify(r.toJSON())).toBe("null");
     });
 });

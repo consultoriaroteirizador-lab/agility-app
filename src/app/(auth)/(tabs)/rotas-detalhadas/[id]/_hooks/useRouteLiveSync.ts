@@ -13,11 +13,9 @@ import { useQueryClient } from '@tanstack/react-query'
 
 import { useTrackingWebSocket } from '@/domain/agility/tracking/useCase/useTrackingWebSocket'
 import { routeLiveSyncKeys } from '@/domain/queryKeys'
-import { useToastService } from '@/services/Toast/useToast'
 
 export function useRouteLiveSync(routeId: string | undefined) {
     const queryClient = useQueryClient()
-    const { showToast } = useToastService()
 
     const invalidate = useCallback(() => {
         if (!routeId) return
@@ -32,8 +30,7 @@ export function useRouteLiveSync(routeId: string | undefined) {
         },
         onServiceUpdated: (data) => {
             if (data?.routingId && data.routingId !== routeId) return
-            // A central revisou a parada (ação feita sem internet): o back manda a frase pronta.
-            if (data?.message) showToast({ message: data.message })
+            // O aviso da central (`message`) é do LocationTrackingProvider: vale em qualquer aba.
             invalidate()
         },
         // Evento emitido com o socket fora não volta: recarrega ao reconectar. Na

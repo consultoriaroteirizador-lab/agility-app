@@ -18,6 +18,8 @@ export interface SyncNotice {
   routingId: string
   /** Código da parada como o card mostra (`identificationCode`), se estava no cache. */
   stopCode?: string
+  /** Frase pronta da central (aviso `service_updated`), quando houver; vale sobre o texto padrão. */
+  message?: string
   resolution?: 'KEEP_DRIVER' | 'KEEP_OPERATOR' | 'ACKNOWLEDGED'
   /** ms desde a época, quando o aviso foi gravado. */
   createdAt: number
