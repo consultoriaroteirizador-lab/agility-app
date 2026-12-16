@@ -479,3 +479,79 @@ Com `allowOfflineCheck` ligado, o servidor não distingue uma ação online de u
 - Quando outro operador resolve o conflito, o "já resolvido" não mostra quem decidiu.
 - Há um import app→app de `codPayment`.
 - O modal usa `typeof document`. A key da foto é a própria URL.
+
+## Resultado da execução — app (16/12)
+
+### PRs
+
+| Repo | PR | Tasks | Estado |
+|---|---|---|---|
+| agility-app | #119 | 2 | mergeada (`68d5924d`) |
+| agility-app | #121 | 7–12 + correções da revisão final | mergeada (`1ada397b`) |
+
+Validação: `tsc` limpo; `jest` com 234 suítes e 2137 testes passando. Cada task passou por revisão própria, e o branch inteiro passou por uma revisão final. Falta a Task 13, a conferência no aparelho, que é feita à mão. Depois do pull é preciso rodar `yarn install`, porque entraram pacotes JS de persistência do React Query (5.108.7, fixo). Não precisa de build nativo novo.
+
+### Decisões tomadas na execução
+
+- **Rede.**
+  - O `onlineManager` segue o expo-network e recebe o estado inicial.
+  - Wifi sem internet conta como online. A chamada cai por rede e a ação vai para a fila.
+  - Sem rede, queries e polling pausam. Mutations usam `networkMode: 'always'`, para a fila decidir.
+- **Cache persistido.**
+  - Só no nativo, só as chaves exatas da rota, por dono, com validade de 48 h.
+  - A pré-carga usa as mesmas chaves e `queryFn` dos hooks das telas. Inclui o formulário pré-rota e o espelho do contexto de abastecimento.
+  - O cache é apagado só no logout ou na troca de dono, nunca no boot com sessão salva.
+- **Projeção local.**
+  - A projeção grava o status **e** as flags booleanas de status. As telas leem as flags; CANCELED nunca é tocado.
+  - Ela é reaplicada sobre dado novo do servidor enquanto o item estiver PENDING.
+  - Ao assentar, só a marca sai.
+- **Ordem.**
+  - Se a rota tem ação PENDING na fila, a nova ação entra atrás dela mesmo com rede. Online com a fila vazia, nada muda.
+  - A hora do fato é a do toque, inclusive quando a chamada online cai por rede depois do timeout.
+- **Código com rede e fila não vazia.** O app pede a drenagem, espera no máximo 10 s e decide de novo. Se ainda houver item na fila, mostra "Ainda enviando o que você fez antes nesta rota. Tente de novo em instantes." Nunca envia passando a fila.
+- **Recusas.**
+  - REJECTED, foto sumida ("A foto não está mais no aparelho.") e foto recusada ("Não foi possível enviar a foto.") viram FAILED. A projeção é desfeita.
+  - O item aparece como "Não enviado: <motivo>" na tela da rota, com o botão Descartar.
+- **Avisos.**
+  - CONFLICT_PENDING, código divergente e decisão da central ficam gravados por dono.
+  - O `message` do `service_updated` ("A central revisou a parada…") é ouvido no provider global, vira toast e fica gravado.
+- **Só com internet.** Retorno ao CD, aceitar oferta, handoff, reabrir parada, trocar e consultar equipamento mostram "Disponível só com internet.". Concluir uma rota com retorno monitorado ao CD **não** funciona offline: é uma lacuna do plano, registrada no backlog.
+- O código de entrega offline inválido mostra "Código inválido, confira com o cliente.".
+- O aviso do "Sair" conta todas as ações PENDING do dono, não só o abastecimento.
+
+### Em aberto
+
+- **"Abastecer" não abriu no aparelho.** A mensagem foi "PUSH abastecimento/index not handled by any navigator". O erro não se reproduz no `web:smoke`. Faltam os outros 3 logs do LogBox para investigar.
+- **Pergunta para o produto.** A pergunta sobre `allowOfflineCheck` e a janela de 7 dias do "fato prevalece" continua em aberto (ver a seção do back). Com rede e fila não vazia, o código também passa só pela checagem de forma, e o servidor confere no envio.
+
+### Backlog do app (minors adiados)
+
+- **Alta prioridade.**
+  - Fotos tiradas offline ficam fora do rascunho da parada. Se o app morrer antes de finalizar, elas se perdem.
+  - Concluir uma rota com retorno monitorado ao CD sem internet. Precisa de um kind de sync novo no back e da ligação no app.
+- **Fila.**
+  - Uma foto recusada derruba a conclusão inteira, incluindo assinatura e recebedor; a única saída é descartar. O online conclui sem a foto.
+  - Não há nova tentativa por tempo enquanto o app está aberto e online. A fila espera uma mudança de rede, a volta ao primeiro plano ou uma ação nova. A faixa fica em "Enviando N ações…", e o motorista não vê o `lastError` do item travado.
+  - Itens FAILED só aparecem na tela da rota deles. A faixa e o aviso do "Sair" não os contam.
+  - Uma queda entre o upload e o POST reenvia as fotos (objetos duplicados no S3).
+  - O reenvio de FORM_ANSWER depois de um timeout vira REJECTED "Já existe uma resposta". O back deveria mapear isso para SAME_RESULT. O reenvio de uma ocorrência que cancela dá REJECT com mensagem velha.
+  - As ações só com internet (reabrir parada etc.) não esperam a fila da rota.
+  - No boot a frio, durante dezenas de ms até o watcher carregar, uma ação online pode passar na frente da fila.
+- **Telas.**
+  - TRANSFER: uma foto da coleta recusada (4xx) bloqueia a finalização. O upload das fotos da coleta é sequencial.
+  - Código com motivo de bypass offline bloqueia até limpar o código.
+  - Um upload cortado no meio segura "Aguarde o upload…" até o timeout de 60 s.
+  - Com rede, o insucesso descarta fotos 'uploading'/'failed' no envio (já era assim).
+  - O RotaContext e a conclusão pela parada navegam sem esperar o invalidate, também online.
+  - Safe-area dupla no topo com a faixa visível (conferir no aparelho).
+  - Pull-to-refresh offline sem feedback.
+  - `fetchFormGroups` descarta a lista inteira se um grupo falhar sem cache.
+- **Cache.**
+  - A pré-carga faz cerca de 2N requisições, com risco de 429 em rota grande (um 429 também para a drenagem).
+  - O buster usa só `expoConfig.version`: um OTA que muda o formato não invalida o cache.
+  - `<Slot/>` remonta no login e no logout (conferir no aparelho).
+- **Avisos.**
+  - O id do aviso usa `Date.now()`, então um replay duplica (teto de 50).
+  - Um evento perdido com o socket caído não é reenviado; a rota recarrega na reconexão.
+  - A ligação do `onServiceUpdated` no provider não tem teste direto.
+- **GPS.** O rastreamento offline (transistorsoft) guarda as posições por 1 dia (`maxDaysToPersist`, padrão). Uma rota offline por mais de 1 dia perde o trajeto mais antigo.
