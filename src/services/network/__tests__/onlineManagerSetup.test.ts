@@ -4,7 +4,9 @@ import { setupOnlineManager } from '../onlineManagerSetup'
 
 const mockRemove = jest.fn()
 let mockListener: ((s: { isConnected?: boolean }) => void) | undefined
+let mockInitial: { isConnected?: boolean } = { isConnected: true }
 jest.mock('expo-network', () => ({
+  getNetworkStateAsync: jest.fn(() => Promise.resolve(mockInitial)),
   addNetworkStateListener: jest.fn((cb: (s: { isConnected?: boolean }) => void) => {
     mockListener = cb
     return { remove: mockRemove }
@@ -16,6 +18,16 @@ describe('setupOnlineManager', () => {
     mockListener = undefined
     mockRemove.mockClear()
     onlineManager.setOnline(true)
+    mockInitial = { isConnected: true }
+  })
+
+  it('app aberto sem rede começa offline: lê o estado inicial', async () => {
+    mockInitial = { isConnected: false }
+    setupOnlineManager()
+    const unsubscribe = onlineManager.subscribe(() => undefined)
+    await new Promise(r => setTimeout(r, 0))
+    expect(onlineManager.isOnline()).toBe(false)
+    unsubscribe()
   })
 
   it('repassa o estado da rede ao onlineManager e devolve a remoção do listener', () => {
@@ -37,6 +49,7 @@ describe('setupOnlineManager', () => {
   it('sem rede, query pausa em vez de dar erro e mutation continua falhando na hora', async () => {
     setupOnlineManager()
     const unsubscribe = onlineManager.subscribe(() => undefined)
+    await new Promise(r => setTimeout(r, 0)) // leitura inicial assentou
     mockListener!({ isConnected: false })
 
     const client = new QueryClient({
