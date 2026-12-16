@@ -22,7 +22,8 @@ import { NotificationProvider, useAuthCredentialsService } from '@/services';
 import { AuthCredentialsProvider } from '@/services/authCredentials/Providers/AuthCredentialsProvider';
 import { setupOnlineManager } from '@/services/network/onlineManagerSetup';
 import { PersistedQueryGate } from '@/services/offline/PersistedQueryGate';
-import { clearPersistedQueryCache } from '@/services/offline/queryPersister';
+import { usePersistedCacheLifecycle } from '@/services/offline/usePersistedCacheLifecycle';
+import { useOutboxOwner } from '@/services/outbox';
 import { TenantProvider } from '@/services/tenantStorage/Providers/TenantProvider';
 import { theme } from '@/theme';
 
@@ -35,6 +36,10 @@ function InitialLayout() {
   const [forceUpdate, setForceUpdate] = useState(false);
   const [needsUpdate, setNeedsUpdate] = useState(false);
   const clearQueryCache = useInvalidQueryLogout();
+  // O cache da rota gravado no aparelho só sai no logout ou quando entra outro dono; o boot com a sessão salva
+  // (null → as mesmas credenciais) o mantém para a restauração.
+  const owner = useOutboxOwner();
+  usePersistedCacheLifecycle(!!authCredentials, owner);
 
   // Rastrear se já fez a navegação inicial
   const hasDoneInitialNavigation = useRef(false);
@@ -52,7 +57,7 @@ function InitialLayout() {
     }
   }, [checkVersion]);
 
-  // Limpar o cache do React Query nas TRANSIÇÕES de auth (logout E login).
+  // Limpar o cache do React Query (em memória) nas TRANSIÇÕES de auth (logout E login).
   // (Storage é limpo dentro de removeCredentials no AuthCredentialsProvider)
   //
   // Por que também no LOGIN: sem fechar o app, a Home pode continuar montada.
@@ -71,7 +76,6 @@ function InitialLayout() {
 
     if (isLogout || isLogin) {
       clearQueryCache();
-      void clearPersistedQueryCache();
       if (__DEV__) console.log(`[Auth] Cache do React Query limpo (${isLogout ? 'logout' : 'login'})`);
     }
 
