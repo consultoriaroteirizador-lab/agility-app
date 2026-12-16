@@ -22,6 +22,9 @@ export function useFindOccurrenceReasons(context?: 'TRANSFER' | 'LAST_MILE' | 'S
     staleTime: 0,
     refetchOnMount: 'always',
     retry: false,
+    // Sem rede a query não pode ficar pausada: o erro de rede é o que leva as telas (insucesso, entrega no CD) ao
+    // espelho. Com a lista no cache (pré-carga da rota), o erro mantém o dado e a tela mostra a lista do cache.
+    networkMode: 'always',
   })
 
   // fallback: quando a query falha/offline e nunca carregou, o consumidor lê o mirror
