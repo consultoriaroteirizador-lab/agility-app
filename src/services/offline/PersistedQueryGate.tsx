@@ -29,6 +29,8 @@ export function PersistedQueryGate({ children }: { children: ReactNode }) {
         maxAge: PERSIST_MAX_AGE_MS,
         buster,
         dehydrateOptions: { shouldDehydrateQuery: shouldPersistQuery },
+        // O que volta do disco não pode ser coletado em 5 min sem observador: é a rota que o motorista ainda não abriu.
+        hydrateOptions: { defaultOptions: { queries: { gcTime: PERSIST_MAX_AGE_MS } } },
       }}
     >
       {children}

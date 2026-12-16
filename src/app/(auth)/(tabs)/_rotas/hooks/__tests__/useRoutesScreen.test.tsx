@@ -4,7 +4,7 @@
  */
 import React from 'react';
 
-import { QueryClient, QueryClientProvider, onlineManager } from '@tanstack/react-query';
+import { IsRestoringProvider, QueryClient, QueryClientProvider, onlineManager } from '@tanstack/react-query';
 import TestRenderer, { act } from 'react-test-renderer';
 
 import { useRoutesScreen } from '../useRoutesScreen';
@@ -76,5 +76,21 @@ it('com rede espera o refetch e então desliga o spinner', async () => {
         await pronto;
     });
     expect(hook.refreshing).toBe(false);
+    act(() => tree.unmount());
+});
+
+it('enquanto o cache do disco é restaurado a lista conta como carregando (não mostra "sem rotas")', () => {
+    const client = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } });
+    let tree!: TestRenderer.ReactTestRenderer;
+    act(() => {
+        tree = TestRenderer.create(
+            <QueryClientProvider client={client}>
+                <IsRestoringProvider value={true}>
+                    <Probe />
+                </IsRestoringProvider>
+            </QueryClientProvider>,
+        );
+    });
+    expect(hook.isLoading).toBe(true);
     act(() => tree.unmount());
 });

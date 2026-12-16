@@ -51,6 +51,21 @@ describe('shouldPersistQuery', () => {
     qc.clear()
   })
 
+  it.each([
+    [['services', 's1', 'service-draft']],
+    [['services', 's1', 'attempts']],
+    [['routings', 'broadcasting']],
+    [['routings', 'count', 'ASSIGNED']],
+    [['routings', 'summary', 'r1']],
+    [['routings', 'return-manifest', 'r1']],
+    [['routings', 'in-progress']],
+    [['services', 'pending']],
+  ])('não persiste %j (fora da lista da rota)', async (key) => {
+    const { qc, ready } = build(key as unknown[])
+    expect(shouldPersistQuery(await ready)).toBe(false)
+    qc.clear()
+  })
+
   it('não persiste query com erro', async () => {
     const { qc, ready } = build(['services', 'routing', 'r1'], { error: true })
     expect(shouldPersistQuery(await ready)).toBe(false)

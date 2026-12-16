@@ -9,8 +9,14 @@ import {
   KEY_SERVICES,
 } from '@/domain/queryKeys'
 
-/** Num prefixo, `ANY` casa qualquer valor naquela posição (o id da rota ou da parada). */
+/**
+ * Num prefixo, `ANY` é o id da rota ou da parada: a chave tem de ter exatamente aquele tamanho e a posição
+ * não pode ser uma das palavras de lista abaixo. Assim `['services', id, 'service-draft']`, `['services', id, 'attempts']`
+ * e `['routings', 'broadcasting']` ficam de fora (um rascunho velho do back restaurado seria hidratado na parada).
+ */
 const ANY = '*'
+
+const NOT_AN_ID = new Set(['broadcasting', 'in-progress', 'pending', 'count', 'summary', 'return-manifest', 'my-routings', 'map-data', 'pending-returns', 'non-delivered', 'routing'])
 
 /**
  * O que a tela da rota lê e precisa sobreviver a fechar o app sem rede. Fora daqui nada é gravado:
@@ -35,8 +41,9 @@ export const ROUTE_OFFLINE_KEY_PREFIXES: readonly (readonly unknown[])[] = [
 export const PERSIST_MAX_AGE_MS = 48 * 60 * 60_000
 
 function matchesPrefix(key: readonly unknown[], prefix: readonly unknown[]): boolean {
-  if (key.length < prefix.length) return false
-  return prefix.every((part, i) => part === ANY ? typeof key[i] === 'string' : part === key[i])
+  const hasId = prefix.includes(ANY)
+  if (hasId ? key.length !== prefix.length : key.length < prefix.length) return false
+  return prefix.every((part, i) => part === ANY ? typeof key[i] === 'string' && !NOT_AN_ID.has(key[i] as string) : part === key[i])
 }
 
 export function shouldPersistQuery(query: Query): boolean {

@@ -11,6 +11,9 @@ import { KEY_DRIVER, KEY_FORM_GROUPS, KEY_OCCURRENCE_REASONS, KEY_ROUTINGS, KEY_
 import { saveFuelContextMirror } from '@/services/storage/fuelContextStorage'
 import { saveOccurrenceReasonsMirror } from '@/services/storage/occurrenceReasonsStorage'
 
+import { PERSIST_MAX_AGE_MS } from './routePersistPolicy'
+
+// Sem observador a query some do cache em 5 min (gcTime padrão) e sai do disco junto: aqui vale o tempo do disco.
 const MAX_PARALLEL = 4
 /** O que as telas acabaram de buscar não se busca de novo; o que veio do disco (velho) sim. */
 const FRESH_MS = 30_000
@@ -52,7 +55,7 @@ export async function prefetchRouteForOffline(
   if (!onlineManager.isOnline()) return
 
   const fetch = <T,>(queryKey: readonly unknown[], queryFn: () => Promise<T>) =>
-    qc.fetchQuery({ queryKey, queryFn, staleTime: FRESH_MS, retry: false })
+    qc.fetchQuery({ queryKey, queryFn, staleTime: FRESH_MS, gcTime: PERSIST_MAX_AGE_MS, retry: false })
 
   const reasons = (context: 'LAST_MILE' | 'TRANSFER') => async () => {
     const res = await orderOccurrenceReasonService.findAllActive(context)

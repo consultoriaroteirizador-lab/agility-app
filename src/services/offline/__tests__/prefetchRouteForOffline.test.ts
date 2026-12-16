@@ -1,4 +1,5 @@
 import { QueryClient, onlineManager } from '@tanstack/react-query'
+import { dehydrate } from '@tanstack/react-query'
 
 import { driverService } from '@/domain/agility/driver/driverService'
 import { formGroupService } from '@/domain/agility/form-group/formGroupService'
@@ -9,7 +10,9 @@ import { serviceService } from '@/domain/agility/service/serviceService'
 import { saveFuelContextMirror } from '@/services/storage/fuelContextStorage'
 import { saveOccurrenceReasonsMirror } from '@/services/storage/occurrenceReasonsStorage'
 
+
 import { prefetchRouteForOffline } from '../prefetchRouteForOffline'
+import { shouldPersistQuery } from '../routePersistPolicy'
 
 jest.mock('@/domain/agility/routing/routingService', () => ({
   routingService: { findMyRoutings: jest.fn(), findById: jest.fn(), getMapData: jest.fn(), findPendingReturns: jest.fn(), findNonDelivered: jest.fn() },
@@ -77,6 +80,24 @@ describe('prefetchRouteForOffline', () => {
     expect(has(['driver', 'me'])).toBe(true)
     expect(mockService.findOne).toHaveBeenCalledTimes(3)
     expect(mockSaveReasons).toHaveBeenCalledWith([{ id: 'o1' }], 'LAST_MILE')
+  })
+
+  it('o que foi pré-carregado sobrevive a mais de 5 min sem observador, na memória e no estado gravado', async () => {
+    jest.useFakeTimers()
+    qc.clear()
+    qc = new QueryClient() // gcTime padrão (5 min), como o do app
+    try {
+      await prefetchRouteForOffline(qc, 'r1', { owner: 't:u' })
+      await jest.advanceTimersByTimeAsync(6 * 60_000)
+      for (const key of [['services', 's1'], ['serviceLines', 's1', 'items'], ['form-groups', 'f1'], ['order-occurrence-reasons', 'LAST_MILE'], ['routings', 'map-data', 'r1'], ['driver', 'me']]) {
+        expect(qc.getQueryData(key)).toBeDefined()
+      }
+      const gravadas = dehydrate(qc, { shouldDehydrateQuery: shouldPersistQuery }).queries.map(q => JSON.stringify(q.queryKey))
+      expect(gravadas).toContain(JSON.stringify(['services', 's1']))
+      expect(gravadas).toContain(JSON.stringify(['form-groups', 'f1']))
+    } finally {
+      jest.useRealTimers()
+    }
   })
 
   it('grava o espelho do contexto de abastecimento com o dono', async () => {

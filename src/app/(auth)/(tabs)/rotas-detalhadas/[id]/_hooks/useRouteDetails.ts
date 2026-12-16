@@ -9,7 +9,7 @@
 
 import { useEffect, useMemo } from 'react'
 
-import { useQueryClient } from '@tanstack/react-query'
+import { useIsRestoring, useQueryClient } from '@tanstack/react-query'
 
 import { useFindOneRouting, usePendingReturns, useRouteNonDelivered } from '@/domain/agility/routing/useCase'
 import { useFindServicesByRoutingId } from '@/domain/agility/service/useCase'
@@ -171,6 +171,7 @@ export function useRouteDetails(rotaId: string | null | undefined): UseRouteDeta
 
     // Guarda a rota no aparelho para abrir sem rede: ao abrir a tela e quando a rota é iniciada.
     const queryClient = useQueryClient()
+    const isRestoring = useIsRestoring()
     const owner = useOutboxOwner()
     const isInProgress = !!routing?.isInProgress
     useEffect(() => {
@@ -383,7 +384,7 @@ export function useRouteDetails(rotaId: string | null | undefined): UseRouteDeta
         contagem,
 
         // Estados de loading
-        loading: isLoadingRouting || isLoadingServices,
+        loading: isLoadingRouting || isLoadingServices || isRestoring,
         error: isError,
         isLoadingRouting,
         isLoadingServices,
