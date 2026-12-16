@@ -6,7 +6,7 @@ import { ButtonBack } from '@/components/Button/ButtonBack';
 import Modal from '@/components/Modal/Modal';
 import { SignatureCanvas } from '@/components/SignatureCanvas';
 import { requirementsForServiceType } from '@/domain/agility/company/completionRequirements';
-import { resolveCodeRequirement } from '@/domain/agility/service/codeGate';
+import { codeLooksValid, resolveCodeRequirement } from '@/domain/agility/service/codeGate';
 import { PaymentMethodType } from '@/domain/agility/service/dto/types';
 import { useCashReturnDueDays } from '@/domain/agility/wallet/useCase/useWithdrawalAllowance';
 import { measure } from '@/theme';
@@ -176,7 +176,7 @@ export function SharedEtapaFinalizacao({ serviceType }: SharedEtapaFinalizacaoPr
   );
   const [showBypassReasons, setShowBypassReasons] = useState(false);
 
-  const deliveryCodeFilled = deliveryCode.trim().length === 4;
+  const deliveryCodeFilled = codeLooksValid(deliveryCode.trim());
   const bypassReasonValid =
     !!bypassReasonCode && (bypassReasonCode !== 'OUTRO' || bypassReasonText.trim().length > 0);
   // Pendente quando o código é obrigatório e nem o código nem um bypass válido foram informados.
@@ -258,9 +258,9 @@ export function SharedEtapaFinalizacao({ serviceType }: SharedEtapaFinalizacaoPr
                 >
                   <TextInput
                     value={deliveryCode}
-                    onChangeText={(text) => setDeliveryCode(text.replace(/\D/g, '').slice(0, 4))}
+                    onChangeText={(text) => setDeliveryCode(text.replace(/\D/g, '').slice(0, 5))}
                     keyboardType="numeric"
-                    maxLength={4}
+                    maxLength={5}
                     placeholder="Código de entrega"
                     placeholderTextColor="#999"
                     style={{ fontSize: 16, color: '#333' }}

@@ -17,7 +17,7 @@ describe('resolveCodeRequirement', () => {
                 requireDeliveryCode: false,
                 allowCodeBypass: false,
             })
-            expect(resolveCodeRequirement(s, 'PICKUP')).toEqual({ required: true, allowBypass: false })
+            expect(resolveCodeRequirement(s, 'PICKUP')).toEqual({ required: true, allowBypass: false, allowOfflineCheck: false })
         })
 
         it('exige código para TRANSFER quando requirePickupCode=true', () => {
@@ -26,7 +26,7 @@ describe('resolveCodeRequirement', () => {
                 requireDeliveryCode: false,
                 allowCodeBypass: false,
             })
-            expect(resolveCodeRequirement(s, 'PICKUP')).toEqual({ required: true, allowBypass: false })
+            expect(resolveCodeRequirement(s, 'PICKUP')).toEqual({ required: true, allowBypass: false, allowOfflineCheck: false })
         })
 
         it('não exige quando requirePickupCode=false, mesmo em PICKUP', () => {
@@ -35,7 +35,7 @@ describe('resolveCodeRequirement', () => {
                 requireDeliveryCode: false,
                 allowCodeBypass: false,
             })
-            expect(resolveCodeRequirement(s, 'PICKUP')).toEqual({ required: false, allowBypass: false })
+            expect(resolveCodeRequirement(s, 'PICKUP')).toEqual({ required: false, allowBypass: false, allowOfflineCheck: false })
         })
 
         it('não exige para DELIVERY mesmo com requirePickupCode=true (tipo sem checkpoint de retirada)', () => {
@@ -44,7 +44,7 @@ describe('resolveCodeRequirement', () => {
                 requireDeliveryCode: false,
                 allowCodeBypass: false,
             })
-            expect(resolveCodeRequirement(s, 'PICKUP')).toEqual({ required: false, allowBypass: false })
+            expect(resolveCodeRequirement(s, 'PICKUP')).toEqual({ required: false, allowBypass: false, allowOfflineCheck: false })
         })
 
         it('não exige para SERVICE mesmo com requirePickupCode=true (tipo sem checkpoint de retirada)', () => {
@@ -53,7 +53,7 @@ describe('resolveCodeRequirement', () => {
                 requireDeliveryCode: false,
                 allowCodeBypass: false,
             })
-            expect(resolveCodeRequirement(s, 'PICKUP')).toEqual({ required: false, allowBypass: false })
+            expect(resolveCodeRequirement(s, 'PICKUP')).toEqual({ required: false, allowBypass: false, allowOfflineCheck: false })
         })
 
         it('não exige para RETURN mesmo com requirePickupCode=true (tipo sem checkpoints)', () => {
@@ -62,7 +62,7 @@ describe('resolveCodeRequirement', () => {
                 requireDeliveryCode: true,
                 allowCodeBypass: false,
             })
-            expect(resolveCodeRequirement(s, 'PICKUP')).toEqual({ required: false, allowBypass: false })
+            expect(resolveCodeRequirement(s, 'PICKUP')).toEqual({ required: false, allowBypass: false, allowOfflineCheck: false })
         })
     })
 
@@ -73,7 +73,7 @@ describe('resolveCodeRequirement', () => {
                 requireDeliveryCode: true,
                 allowCodeBypass: false,
             })
-            expect(resolveCodeRequirement(s, 'DELIVERY')).toEqual({ required: true, allowBypass: false })
+            expect(resolveCodeRequirement(s, 'DELIVERY')).toEqual({ required: true, allowBypass: false, allowOfflineCheck: false })
         })
 
         it('exige código para TRANSFER quando requireDeliveryCode=true', () => {
@@ -82,7 +82,7 @@ describe('resolveCodeRequirement', () => {
                 requireDeliveryCode: true,
                 allowCodeBypass: false,
             })
-            expect(resolveCodeRequirement(s, 'DELIVERY')).toEqual({ required: true, allowBypass: false })
+            expect(resolveCodeRequirement(s, 'DELIVERY')).toEqual({ required: true, allowBypass: false, allowOfflineCheck: false })
         })
 
         it('exige código para SERVICE quando requireDeliveryCode=true', () => {
@@ -91,7 +91,7 @@ describe('resolveCodeRequirement', () => {
                 requireDeliveryCode: true,
                 allowCodeBypass: false,
             })
-            expect(resolveCodeRequirement(s, 'DELIVERY')).toEqual({ required: true, allowBypass: false })
+            expect(resolveCodeRequirement(s, 'DELIVERY')).toEqual({ required: true, allowBypass: false, allowOfflineCheck: false })
         })
 
         it('não exige quando requireDeliveryCode=false, mesmo em DELIVERY', () => {
@@ -100,7 +100,7 @@ describe('resolveCodeRequirement', () => {
                 requireDeliveryCode: false,
                 allowCodeBypass: false,
             })
-            expect(resolveCodeRequirement(s, 'DELIVERY')).toEqual({ required: false, allowBypass: false })
+            expect(resolveCodeRequirement(s, 'DELIVERY')).toEqual({ required: false, allowBypass: false, allowOfflineCheck: false })
         })
 
         it('não exige para PICKUP mesmo com requireDeliveryCode=true (tipo sem checkpoint de entrega)', () => {
@@ -109,7 +109,7 @@ describe('resolveCodeRequirement', () => {
                 requireDeliveryCode: true,
                 allowCodeBypass: false,
             })
-            expect(resolveCodeRequirement(s, 'DELIVERY')).toEqual({ required: false, allowBypass: false })
+            expect(resolveCodeRequirement(s, 'DELIVERY')).toEqual({ required: false, allowBypass: false, allowOfflineCheck: false })
         })
 
         it('não exige para RETURN mesmo com requireDeliveryCode=true (tipo sem checkpoints)', () => {
@@ -118,7 +118,7 @@ describe('resolveCodeRequirement', () => {
                 requireDeliveryCode: true,
                 allowCodeBypass: false,
             })
-            expect(resolveCodeRequirement(s, 'DELIVERY')).toEqual({ required: false, allowBypass: false })
+            expect(resolveCodeRequirement(s, 'DELIVERY')).toEqual({ required: false, allowBypass: false, allowOfflineCheck: false })
         })
     })
 
@@ -129,8 +129,8 @@ describe('resolveCodeRequirement', () => {
                 requireDeliveryCode: false,
                 allowCodeBypass: true,
             })
-            expect(resolveCodeRequirement(s, 'PICKUP')).toEqual({ required: false, allowBypass: true })
-            expect(resolveCodeRequirement(s, 'DELIVERY')).toEqual({ required: false, allowBypass: true })
+            expect(resolveCodeRequirement(s, 'PICKUP')).toEqual({ required: false, allowBypass: true, allowOfflineCheck: false })
+            expect(resolveCodeRequirement(s, 'DELIVERY')).toEqual({ required: false, allowBypass: true, allowOfflineCheck: false })
         })
 
         it('propaga allowCodeBypass=true junto com required=true', () => {
@@ -139,38 +139,61 @@ describe('resolveCodeRequirement', () => {
                 requireDeliveryCode: true,
                 allowCodeBypass: true,
             })
-            expect(resolveCodeRequirement(s, 'DELIVERY')).toEqual({ required: true, allowBypass: true })
+            expect(resolveCodeRequirement(s, 'DELIVERY')).toEqual({ required: true, allowBypass: true, allowOfflineCheck: false })
+        })
+    })
+
+    describe('allowOfflineCheck', () => {
+        const flags = { requirePickupCode: false, requireDeliveryCode: true, allowCodeBypass: false }
+
+        it('propaga allowOfflineCheck=true da config da empresa', () => {
+            const s = service(ServiceType.DELIVERY, { ...flags, allowOfflineCheck: true })
+            expect(resolveCodeRequirement(s, 'DELIVERY')).toEqual({
+                required: true,
+                allowBypass: false,
+                allowOfflineCheck: true,
+            })
+        })
+
+        it('é independente de required', () => {
+            const s = service(ServiceType.RETURN, { ...flags, allowOfflineCheck: true })
+            expect(resolveCodeRequirement(s, 'DELIVERY').allowOfflineCheck).toBe(true)
+        })
+
+        it('ausente na config vira false', () => {
+            const s = service(ServiceType.DELIVERY, flags)
+            expect(resolveCodeRequirement(s, 'DELIVERY').allowOfflineCheck).toBe(false)
         })
     })
 
     describe('edge cases nulos', () => {
-        it('service undefined → { required: false, allowBypass: false }', () => {
-            expect(resolveCodeRequirement(undefined, 'PICKUP')).toEqual({ required: false, allowBypass: false })
-            expect(resolveCodeRequirement(undefined, 'DELIVERY')).toEqual({ required: false, allowBypass: false })
+        it('service undefined → { required: false, allowBypass: false, allowOfflineCheck: false }', () => {
+            expect(resolveCodeRequirement(undefined, 'PICKUP')).toEqual({ required: false, allowBypass: false, allowOfflineCheck: false })
+            expect(resolveCodeRequirement(undefined, 'DELIVERY')).toEqual({ required: false, allowBypass: false, allowOfflineCheck: false })
         })
 
-        it('service null → { required: false, allowBypass: false }', () => {
-            expect(resolveCodeRequirement(null, 'PICKUP')).toEqual({ required: false, allowBypass: false })
+        it('service null → { required: false, allowBypass: false, allowOfflineCheck: false }', () => {
+            expect(resolveCodeRequirement(null, 'PICKUP')).toEqual({ required: false, allowBypass: false, allowOfflineCheck: false })
         })
 
-        it('confirmationCode null → { required: false, allowBypass: false }', () => {
+        it('confirmationCode null → { required: false, allowBypass: false, allowOfflineCheck: false }', () => {
             const s = service(ServiceType.DELIVERY, null)
-            expect(resolveCodeRequirement(s, 'DELIVERY')).toEqual({ required: false, allowBypass: false })
+            expect(resolveCodeRequirement(s, 'DELIVERY')).toEqual({ required: false, allowBypass: false, allowOfflineCheck: false })
         })
 
-        it('confirmationCode undefined → { required: false, allowBypass: false }', () => {
+        it('confirmationCode undefined → { required: false, allowBypass: false, allowOfflineCheck: false }', () => {
             const s = service(ServiceType.PICKUP, undefined)
-            expect(resolveCodeRequirement(s, 'PICKUP')).toEqual({ required: false, allowBypass: false })
+            expect(resolveCodeRequirement(s, 'PICKUP')).toEqual({ required: false, allowBypass: false, allowOfflineCheck: false })
         })
 
-        it('serviceType null → { required: false, allowBypass: false } mesmo com flags true', () => {
+        it('serviceType null → { required: false, allowBypass: false, allowOfflineCheck: false } mesmo com flags true', () => {
             const s = service(null, {
                 requirePickupCode: true,
                 requireDeliveryCode: true,
                 allowCodeBypass: true,
             })
-            expect(resolveCodeRequirement(s, 'PICKUP')).toEqual({ required: false, allowBypass: false })
-            expect(resolveCodeRequirement(s, 'DELIVERY')).toEqual({ required: false, allowBypass: false })
+            expect(resolveCodeRequirement(s, 'PICKUP')).toEqual({ required: false, allowBypass: false, allowOfflineCheck: false })
+            expect(resolveCodeRequirement(s, 'DELIVERY')).toEqual({ required: false, allowBypass: false, allowOfflineCheck: false })
         })
     })
 })

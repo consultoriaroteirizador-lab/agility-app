@@ -281,6 +281,8 @@ export interface ServiceResponse {
         requirePickupCode: boolean
         requireDeliveryCode: boolean
         allowCodeBypass: boolean
+        /** Se a empresa permite conferir o código offline (só pela forma, dígito verificador). Ausente = false. */
+        allowOfflineCheck?: boolean
     } | null
 }
 

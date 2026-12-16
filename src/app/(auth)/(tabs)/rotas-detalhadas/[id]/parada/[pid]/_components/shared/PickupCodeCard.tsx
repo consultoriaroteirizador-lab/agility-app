@@ -63,9 +63,9 @@ export function PickupCodeCard({ allowBypass }: PickupCodeCardProps) {
       >
         <TextInput
           value={pickupCode}
-          onChangeText={(text) => setPickupCode(text.replace(/\D/g, '').slice(0, 4))}
+          onChangeText={(text) => setPickupCode(text.replace(/\D/g, '').slice(0, 5))}
           keyboardType="numeric"
-          maxLength={4}
+          maxLength={5}
           placeholder="Código de retirada"
           placeholderTextColor="#999"
           style={{ fontSize: 16, color: '#333' }}
