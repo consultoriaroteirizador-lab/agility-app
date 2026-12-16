@@ -36,7 +36,7 @@ async function runPool(tasks: readonly (() => Promise<unknown>)[], limit: number
 
 /**
  * Guarda no cache (e, pelo persister, no aparelho) tudo o que a rota precisa para abrir sem rede: a lista
- * de rotas, a rota, as paradas, cada parada com suas linhas e formulários, mapa, devoluções, não-entregues,
+ * de rotas, a rota (e o formulário pré-rota pendente), as paradas, cada parada com suas linhas e formulários, mapa, devoluções, não-entregues,
  * motivos de ocorrência e o motorista. As chaves e funções são as MESMAS dos hooks das telas
  * (useFindMyRoutings, useFindOneRouting, useFindServicesByRoutingId, useFindOneService, useGetServiceLines,
  * useFindFormGroup, useFindOccurrenceReasons, useGetMe, useGetRoutingMapData, usePendingReturns,
@@ -74,7 +74,15 @@ export async function prefetchRouteForOffline(
         services = res?.result ?? []
       },
       () => fetch([KEY_ROUTINGS, 'my-routings', undefined], () => routingService.findMyRoutings(undefined)),
-      () => fetch([KEY_ROUTINGS, routingId], () => routingService.findById(routingId)),
+      async () => {
+        const res = await fetch([KEY_ROUTINGS, routingId], () => routingService.findById(routingId))
+        // O formulário pré-rota pendente, na chave do useFindFormGroup da tela: sem ele, a rota não começa offline.
+        const preRota = res?.result?.preRouteForm
+        if (preRota?.status === 'PENDING' && preRota.formGroupId) {
+          const formGroupId = preRota.formGroupId
+          await fetch([KEY_FORM_GROUPS, formGroupId], () => formGroupService.findOne(formGroupId))
+        }
+      },
       () => fetch([KEY_ROUTINGS, 'map-data', routingId], () => routingService.getMapData(routingId)),
       () => fetch([KEY_ROUTINGS, 'pending-returns', routingId], () => routingService.findPendingReturns(routingId)),
       () => fetch([KEY_ROUTINGS, 'non-delivered', routingId], () => routingService.findNonDelivered(routingId)),

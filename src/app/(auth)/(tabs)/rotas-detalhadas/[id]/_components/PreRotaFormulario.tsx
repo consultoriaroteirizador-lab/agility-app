@@ -10,7 +10,8 @@ import { FormEntityType } from '@/domain/agility/form-group-answer/dto/create-fo
 import { useCreateFormGroupAnswer } from '@/domain/agility/form-group-answer/useCase/useCreateFormGroupAnswer'
 import { useFindOneRouting } from '@/domain/agility/routing/useCase/useFindOneRouting'
 import { useStartRouting } from '@/domain/agility/routing/useCase/useStartRouting'
-import { runOrQueue, vaiParaAFila } from '@/services/offline/runOrQueue'
+import { useIsOnline } from '@/services/network/useIsOnline'
+import { runOrQueue, SO_COM_INTERNET, vaiParaAFila } from '@/services/offline/runOrQueue'
 import { useQueueRouteAction } from '@/services/offline/useQueueRouteAction'
 import { useToastService } from '@/services/Toast/useToast'
 import { measure } from '@/theme'
@@ -35,6 +36,7 @@ export function PreRotaFormulario({ routeId }: { routeId: string }) {
   const [answers, setAnswers] = useState<Record<string, string | string[]>>({})
   const [submitting, setSubmitting] = useState(false)
   const queueRouteAction = useQueueRouteAction()
+  const online = useIsOnline()
 
   // Sem rede (ou o início caiu por rede): o início vai para a fila e a tela volta como em sucesso.
   const enfileirarInicio = useCallback(async () => {
@@ -115,6 +117,19 @@ export function PreRotaFormulario({ routeId }: { routeId: string }) {
     return (
       <ScreenBase buttonLeft={<ButtonBack onPress={router.back} />} title={titulo}>
         <ActivityIndicator />
+      </ScreenBase>
+    )
+  }
+
+  // Pendente, sem rede e o formulário não está no aparelho: não há o que responder, e iniciar sem ele seria recusado.
+  if (pendente && !formGroup && !online) {
+    return (
+      <ScreenBase buttonLeft={<ButtonBack onPress={router.back} />} title={titulo}>
+        <Box paddingTop="y24">
+          <Text preset="text16" color="colorTextPrimary">
+            {SO_COM_INTERNET}
+          </Text>
+        </Box>
       </ScreenBase>
     )
   }

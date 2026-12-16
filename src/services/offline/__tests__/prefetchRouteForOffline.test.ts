@@ -100,6 +100,22 @@ describe('prefetchRouteForOffline', () => {
     }
   })
 
+  it('pré-rota pendente: guarda o formulário pré-rota na mesma chave que a tela lê', async () => {
+    mockRouting.findById.mockReturnValue(ok({ id: 'r1', preRouteForm: { formGroupId: 'fg-pre', formGroupName: 'Saída', status: 'PENDING' } }))
+    mockForm.findOne.mockImplementation((id: string) => ok({ id }))
+    await prefetchRouteForOffline(qc, 'r1', { owner: 't:u' })
+    expect(mockForm.findOne).toHaveBeenCalledWith('fg-pre')
+    expect(qc.getQueryData(['form-groups', 'fg-pre'])).toEqual({ result: { id: 'fg-pre' } })
+    const gravadas = dehydrate(qc, { shouldDehydrateQuery: shouldPersistQuery }).queries.map(q => JSON.stringify(q.queryKey))
+    expect(gravadas).toContain(JSON.stringify(['form-groups', 'fg-pre']))
+  })
+
+  it.each(['ANSWERED', 'WAIVED'])('pré-rota %s: não busca o formulário pré-rota', async status => {
+    mockRouting.findById.mockReturnValue(ok({ id: 'r1', preRouteForm: { formGroupId: 'fg-pre', formGroupName: 'Saída', status } }))
+    await prefetchRouteForOffline(qc, 'r1', { owner: 't:u' })
+    expect(mockForm.findOne).not.toHaveBeenCalledWith('fg-pre')
+  })
+
   it('grava o espelho do contexto de abastecimento com o dono', async () => {
     await prefetchRouteForOffline(qc, 'r1', { owner: 't:u' })
     expect(mockSaveFuel).toHaveBeenCalledWith('t:u', { plate: 'ABC' })
