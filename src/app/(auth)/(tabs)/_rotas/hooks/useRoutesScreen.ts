@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import { useQueryClient } from '@tanstack/react-query';
+import { onlineManager, useIsRestoring, useQueryClient } from '@tanstack/react-query';
 import { useFocusEffect, useRouter } from 'expo-router';
 
 import { useFindOneDriver, useUpdateDriver } from '@/domain/agility/driver/useCase';
@@ -70,7 +70,10 @@ function useDriverAvailability() {
 }
 
 function useRoutesList() {
-    const { routings, isLoading, isError, refetch } = useFindMyRoutings();
+    const { routings, isLoading: isLoadingQuery, isError, refetch } = useFindMyRoutings();
+    // Restaurando o cache do disco a query fica parada (sem busca, sem dado): sem isto a tela mostra "sem rotas".
+    const isRestoring = useIsRestoring();
+    const isLoading = isLoadingQuery || isRestoring;
     const [refreshing, setRefreshing] = useState(false);
 
     // A ordem mora em `sortRoutesForDriver` (função pura, testada): rota em
@@ -90,8 +93,12 @@ function useRoutesList() {
 
     const onRefresh = useCallback(async () => {
         setRefreshing(true);
-        await refetch();
-        setRefreshing(false);
+        try {
+            // Sem rede o refetch fica pausado até a conexão voltar: esperar por ele prenderia o spinner.
+            if (onlineManager.isOnline()) await refetch();
+        } finally {
+            setRefreshing(false);
+        }
     }, [refetch]);
 
     // Atualiza a lista toda vez que a Home volta ao foco: voltar de uma rota,

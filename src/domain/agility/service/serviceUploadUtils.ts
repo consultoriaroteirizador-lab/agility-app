@@ -358,6 +358,20 @@ export async function uploadMultipleServicePhotos(
 }
 
 /**
+ * Sobe fotos que estão no aparelho (as cópias da fila offline) com a mesma compressão do upload da tela, uma por
+ * vez: as chaves voltam na ordem das fotos, sem depender da ordem que o servidor devolve num lote. Foto sem chave
+ * na resposta fica de fora, como no envio online (`useServiceUpload`).
+ */
+export async function uploadServicePhotoUris(uris: string[], serviceId?: string): Promise<string[]> {
+  const keys: string[] = []
+  for (const uri of uris) {
+    const [key] = await uploadMultipleServicePhotos([{ uri } as ImagePicker.ImagePickerAsset], serviceId)
+    if (key) keys.push(key)
+  }
+  return keys
+}
+
+/**
  * Upload a signature image to the service upload endpoint
  * Returns the S3 URL of the uploaded signature
  */

@@ -17,6 +17,7 @@ import { serviceService } from '@/domain/agility/service/serviceService';
 import { useSwapLine } from '@/domain/agility/service/useCase/useSwapLine';
 import { useAppSafeArea } from '@/hooks/useAppSafeArea';
 import { useSubmitLock } from '@/hooks/useSubmitLock';
+import { avisarSeSemInternet } from '@/services/offline/runOrQueue';
 import { useToastService } from '@/services/Toast/useToast';
 import { measure } from '@/theme';
 
@@ -98,6 +99,8 @@ export function TrocarEquipamentoModal({ visible, serviceId, lines, onClose }: T
         if (!code) return null;
         const jaConsultado = lookupFoundFor(code, lookup);
         if (jaConsultado !== null) return jaConsultado;
+        // Consultar o cadastro precisa do servidor: sem rede avisa e não chama a API.
+        if (avisarSeSemInternet(showToast)) return null;
         ultimaConsulta.current = code;
         try {
             const resposta = await serviceService.lookupEquipment(serviceId, code);
@@ -114,6 +117,8 @@ export function TrocarEquipamentoModal({ visible, serviceId, lines, onClose }: T
     const registrar = () =>
         run(async () => {
             if (!escolhida) return;
+            // A troca de equipamento precisa do servidor na hora: sem rede avisa e não chama a API.
+            if (avisarSeSemInternet(showToast)) return;
             setTentou(true);
             const achado = found ?? (await consultar());
             const errosAgora = swapFormErrors({

@@ -866,7 +866,13 @@ export async function syncNow(): Promise<void> {
     await BackgroundGeolocation.sync();
     console.log('[BGGeolocation] Sincronização iniciada');
   } catch (error) {
-    console.error('[BGGeolocation] Erro na sincronização:', error);
+    // O SDK recusa com "HTTPService is busy" quando já há um sync em andamento: é normal.
+    if (String((error as { message?: string })?.message ?? error).includes('HTTPService is busy')) {
+      if (__DEV__) console.log('[BGGeolocation] Sincronização já em andamento');
+      return;
+    }
+    // Sem rede o sync falha e as posições continuam na fila do SDK para a próxima tentativa.
+    console.warn('[BGGeolocation] Sincronização falhou:', error);
   }
 }
 

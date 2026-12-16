@@ -1,6 +1,9 @@
 import React from 'react';
 
+import { onlineManager, QueryClient } from '@tanstack/react-query';
 import TestRenderer, { act } from 'react-test-renderer';
+
+import { settleRouteAction, trackPendingRouteAction } from '@/services/offline/localProjection';
 
 import { PreRotaFormulario } from '../PreRotaFormulario';
 
@@ -44,34 +47,42 @@ jest.mock('@/domain/agility/routing/useCase/useStartRouting', () => ({
         return { startRouting: mockStart, isLoading: false };
     },
 }));
+const FORM_GROUP = {
+    id: 'fg-1',
+    name: 'Saída',
+    forms: [{ id: 'f-1', formGroupId: 'fg-1', title: 'A', questions: [{ id: 'q-1', formId: 'f-1', text: 'Pneus?', responseType: 'TEXT', options: null }] }],
+};
+let mockFormGroup: typeof FORM_GROUP | null = FORM_GROUP;
 jest.mock('@/domain/agility/form-group/useCase/useFindFormGroup', () => ({
-    useFindFormGroup: () => ({
-        formGroup: {
-            id: 'fg-1',
-            name: 'Saída',
-            forms: [{ id: 'f-1', formGroupId: 'fg-1', title: 'A', questions: [{ id: 'q-1', formId: 'f-1', text: 'Pneus?', responseType: 'TEXT', options: null }] }],
-        },
-        isLoading: false,
-    }),
+    useFindFormGroup: () => ({ formGroup: mockFormGroup, isLoading: false }),
 }));
 const mockCreateAnswer = jest.fn();
 jest.mock('@/domain/agility/form-group-answer/useCase/useCreateFormGroupAnswer', () => ({
     useCreateFormGroupAnswer: () => ({ createFormGroupAnswer: mockCreateAnswer, isLoading: false }),
 }));
 
+const mockQueue = jest.fn();
+jest.mock('@/services/offline/useQueueRouteAction', () => ({ useQueueRouteAction: () => mockQueue }));
+
 const render = () => {
+    let tree!: TestRenderer.ReactTestRenderer;
     act(() => {
-        TestRenderer.create(<PreRotaFormulario routeId="r-1" />);
+        tree = TestRenderer.create(<PreRotaFormulario routeId="r-1" />);
     });
+    return tree;
 };
 
 beforeEach(() => {
     jest.clearAllMocks();
     mockButtons = {};
     mockInputs = {};
+    mockFormGroup = FORM_GROUP;
     mockRouting = { id: 'r-1', preRouteForm: { formGroupId: 'fg-1', formGroupName: 'Saída', status: 'PENDING' } };
     mockCreateAnswer.mockResolvedValue({});
+    mockQueue.mockResolvedValue(undefined);
 });
+
+afterEach(() => onlineManager.setOnline(true));
 
 describe('PreRotaFormulario (item 14)', () => {
     it('obrigatória vazia trava o envio', () => {
@@ -126,5 +137,117 @@ describe('PreRotaFormulario (item 14)', () => {
         act(() => mockButtons['Iniciar rota'].onPress());
         expect(mockStart).toHaveBeenCalledWith('r-1');
         expect(mockCreateAnswer).not.toHaveBeenCalled();
+    });
+});
+
+describe('PreRotaFormulario sem rede (Task 11)', () => {
+    const ERRO_DE_REDE = { success: false, error: { message: 'Sem conexão', code: 'AU-000' } };
+    const FORM_ANSWER = {
+        kind: 'FORM_ANSWER',
+        routingId: 'r-1',
+        payload: {
+            formGroupId: 'fg-1',
+            respondedAt: expect.any(String),
+            entityType: 'ROUTING',
+            entityId: 'r-1',
+            formAnswers: [{ formId: 'f-1', answers: [{ questionId: 'q-1', value: 'Sim' }] }],
+        },
+        occurredAt: expect.any(String),
+    };
+    const ROUTING_START = { kind: 'ROUTING_START', routingId: 'r-1', payload: {}, occurredAt: expect.any(String) };
+
+    const enviar = async () => {
+        render();
+        act(() => mockInputs['q-1']('q-1', 'Sim'));
+        await act(async () => {
+            await mockButtons['Enviar e iniciar rota'].onPress();
+        });
+    };
+
+    it('offline: a resposta e o início entram na fila em sequência (FORM_ANSWER, depois ROUTING_START) e volta', async () => {
+        onlineManager.setOnline(false);
+
+        await enviar();
+
+        expect(mockCreateAnswer).not.toHaveBeenCalled();
+        expect(mockStart).not.toHaveBeenCalled();
+        expect(mockQueue.mock.calls).toEqual([[FORM_ANSWER], [ROUTING_START]]);
+        expect(mockBack).toHaveBeenCalled();
+    });
+
+    it('online, a resposta cai por rede: as duas vão para a fila e o início online não é tentado antes da resposta', async () => {
+        mockCreateAnswer.mockRejectedValue(ERRO_DE_REDE);
+
+        await enviar();
+
+        expect(mockStart).not.toHaveBeenCalled();
+        expect(mockQueue.mock.calls).toEqual([[FORM_ANSWER], [ROUTING_START]]);
+        expect(mockShowToast).not.toHaveBeenCalled();
+        expect(mockBack).toHaveBeenCalled();
+    });
+
+    it('online com ação desta rota ainda na fila: resposta e início vão para a fila atrás dela, sem chamar a API', async () => {
+        const qc = new QueryClient();
+        trackPendingRouteAction(qc, 'fila-1', { kind: 'FORM_ANSWER', routingId: 'r-1' });
+        try {
+            await enviar();
+            expect(mockCreateAnswer).not.toHaveBeenCalled();
+            expect(mockStart).not.toHaveBeenCalled();
+            expect(mockQueue.mock.calls).toEqual([[FORM_ANSWER], [ROUTING_START]]);
+        } finally {
+            settleRouteAction(qc, 'fila-1');
+            qc.clear();
+        }
+    });
+
+    it('online, a resposta grava e o início cai por rede: só o início vai para a fila', async () => {
+        mockStart.mockImplementation(() => startOptions.onError(ERRO_DE_REDE));
+
+        await enviar();
+        await act(async () => {});
+
+        expect(mockCreateAnswer).toHaveBeenCalled();
+        expect(mockQueue.mock.calls).toEqual([[ROUTING_START]]);
+        expect(mockShowToast).not.toHaveBeenCalled();
+        expect(mockBack).toHaveBeenCalled();
+    });
+});
+
+describe('PreRotaFormulario: formulário pendente que não está no aparelho', () => {
+    it('sem rede: avisa "Disponível só com internet." e não oferece iniciar a rota', () => {
+        onlineManager.setOnline(false);
+        mockFormGroup = null;
+        const tree = render();
+        const texto = JSON.stringify(tree.toJSON());
+
+        expect(texto).toContain('Disponível só com internet.');
+        expect(texto).not.toContain('já foi respondido');
+        expect(mockButtons['Iniciar rota']).toBeUndefined();
+        expect(mockButtons['Enviar e iniciar rota']).toBeUndefined();
+    });
+
+    it('sem rede com o formulário no aparelho (pré-carga): o formulário aparece', () => {
+        onlineManager.setOnline(false);
+        render();
+        expect(mockButtons['Enviar e iniciar rota']).toBeDefined();
+    });
+
+    it('a rede volta com a tela aberta: sai do aviso', () => {
+        onlineManager.setOnline(false);
+        mockFormGroup = null;
+        const tree = render();
+        expect(JSON.stringify(tree.toJSON())).toContain('Disponível só com internet.');
+
+        mockFormGroup = FORM_GROUP;
+        act(() => onlineManager.setOnline(true));
+        expect(JSON.stringify(tree.toJSON())).not.toContain('Disponível só com internet.');
+        expect(mockButtons['Enviar e iniciar rota']).toBeDefined();
+    });
+
+    it('com rede: o comportamento de hoje (mensagem de já respondido e "Iniciar rota")', () => {
+        mockFormGroup = null;
+        const tree = render();
+        expect(JSON.stringify(tree.toJSON())).toContain('já foi respondido');
+        expect(mockButtons['Iniciar rota']).toBeDefined();
     });
 });

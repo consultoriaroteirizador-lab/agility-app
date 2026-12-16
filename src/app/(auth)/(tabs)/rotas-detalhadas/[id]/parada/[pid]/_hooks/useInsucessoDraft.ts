@@ -2,8 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 
 import * as ImagePicker from 'expo-image-picker'
 
+import { erroDeRede } from '@/api/apiErrorMessage'
 import { uploadMultipleServicePhotos } from '@/domain/agility/service/serviceUploadUtils'
 import { useGetServiceDraft, useSaveServiceDraft } from '@/domain/agility/service/useCase'
+import { useIsOnline } from '@/services/network/useIsOnline'
 import {
     clearParadaDraft,
     loadParadaDraft,
@@ -15,7 +17,9 @@ const SAVE_DEBOUNCE_MS = 800
 
 export type InsucessoPhoto = ImagePicker.ImagePickerAsset & {
     __s3Url?: string
-    __uploadStatus?: 'uploading' | 'uploaded' | 'failed'
+    /** 'offline': tirada (ou a subida caiu) sem rede. Fica no aparelho, sem marca de erro, e vai pela fila no registro
+     *  (que a sobe antes de enviar). Igual à entrega (`useServiceUpload`). */
+    __uploadStatus?: 'uploading' | 'uploaded' | 'failed' | 'offline'
     __localUri?: string
 }
 
@@ -33,6 +37,7 @@ export function useInsucessoDraft(serviceId: string | undefined) {
     const hydratedRef = useRef<string | null>(null)
     const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
     const inFlightUploadsRef = useRef<Set<string>>(new Set())
+    const online = useIsOnline()
 
     const {
         draft: backendDraft,
@@ -98,6 +103,8 @@ export function useInsucessoDraft(serviceId: string | undefined) {
             if (p.__uploadStatus === 'uploading') return false
             if (p.__uploadStatus === 'uploaded') return false
             if (p.__uploadStatus === 'failed') return false
+            // Ficou no aparelho sem rede: vai pela fila no registro; não repete aqui (sem laço se a rede seguir ruim).
+            if (p.__uploadStatus === 'offline') return false
             if (inFlightUploadsRef.current.has(p.uri)) return false
             return true
         })
@@ -105,6 +112,17 @@ export function useInsucessoDraft(serviceId: string | undefined) {
         if (pending.length === 0) return
 
         const markedUris = new Set(pending.map(p => p.uri))
+        // Sem rede nem tenta: a foto fica no aparelho, sem marca de erro. Nenhuma se perde.
+        if (!online) {
+            setPhotosState(prev =>
+                prev.map(p =>
+                    markedUris.has(p.uri)
+                        ? ({ ...p, __localUri: p.uri, __uploadStatus: 'offline' } as InsucessoPhoto)
+                        : p,
+                ),
+            )
+            return
+        }
         pending.forEach(p => inFlightUploadsRef.current.add(p.uri))
         setPhotosState(prev =>
             prev.map(p =>
@@ -134,18 +152,20 @@ export function useInsucessoDraft(serviceId: string | undefined) {
                 if (__DEV__) {
                     console.warn('[useInsucessoDraft] photo upload failed:', err)
                 }
+                // Caiu por rede: fica no aparelho como offline, não "Falhou".
+                const status = erroDeRede(err) ? 'offline' : 'failed'
                 setPhotosState(prev =>
                     prev.map(p => {
                         const localKey = p.__localUri ?? p.uri
                         if (localKey !== asset.uri) return p
-                        return { ...p, __uploadStatus: 'failed', __localUri: localKey } as InsucessoPhoto
+                        return { ...p, __uploadStatus: status, __localUri: localKey } as InsucessoPhoto
                     }),
                 )
             } finally {
                 inFlightUploadsRef.current.delete(asset.uri)
             }
         })
-    }, [photos, serviceId])
+    }, [photos, serviceId, online])
 
     // Auto-save: write the *failure* fields, preserving whatever else is in the local draft.
     useEffect(() => {

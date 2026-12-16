@@ -29,7 +29,9 @@ export function useRouteLiveSync(routeId: string | undefined) {
             if (!data?.id || data.id === routeId) invalidate()
         },
         onServiceUpdated: (data) => {
-            if (!data?.routingId || data.routingId === routeId) invalidate()
+            if (data?.routingId && data.routingId !== routeId) return
+            // O aviso da central (`message`) é do LocationTrackingProvider: vale em qualquer aba.
+            invalidate()
         },
         // Evento emitido com o socket fora não volta: recarrega ao reconectar. Na
         // derrubada por token vencido, o refetch REST é o que renova o token.

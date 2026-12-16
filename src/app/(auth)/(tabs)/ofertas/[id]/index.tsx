@@ -17,6 +17,7 @@ import { linesTitle, serviceLines, splitByDirection } from '@/domain/agility/ser
 import { useFindServicesByRoutingId } from '@/domain/agility/service/useCase';
 import { useAppSafeArea } from '@/hooks';
 import { KEY_OFERTAS, desfechoDoAceite } from '@/services/offer/acceptOfferError';
+import { avisarSeSemInternet } from '@/services/offline/runOrQueue';
 import { useToastService } from '@/services/Toast/useToast';
 import { measure } from '@/theme';
 import { formatDateOnly } from '@/utils/formatDate';
@@ -204,6 +205,11 @@ export default function OfertaDetalhadaScreen() {
     // (isAccepting) return` sozinho não bastava: é estado, só reflete a
     // mutation DEPOIS do próximo render.
     if (isAcceptingRef.current) return;
+    // O aceite precisa do servidor na hora (outra pessoa pode pegar a oferta): sem rede não tenta.
+    if (avisarSeSemInternet(showToast)) {
+      setMostrarPopup(false);
+      return;
+    }
     isAcceptingRef.current = true;
     setMostrarPopup(false);
     acceptRouting({ routingId, payload: payloadDeAceite(userLocation, routing?.totalValue) });

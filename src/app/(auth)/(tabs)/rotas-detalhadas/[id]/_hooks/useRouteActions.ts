@@ -7,10 +7,13 @@
  * @module rotas-detalhadas/hooks/useRouteActions
  */
 
-import { useCallback, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { Linking, Platform } from 'react-native'
 
+import { erroDeRede, mensagemDaApi } from '@/api/apiErrorMessage'
 import { useCompleteRouting, useStartRouting } from '@/domain/agility/routing/useCase'
+import { vaiParaAFila } from '@/services/offline/runOrQueue'
+import { useQueueRouteAction } from '@/services/offline/useQueueRouteAction'
 import { useToastService } from '@/services/Toast/useToast'
 import type { Id } from '@/types/base'
 
@@ -206,6 +209,7 @@ export function useRouteActions(
         onCompleteError,
     } = options
     const { showToast } = useToastService();
+    const queueRouteAction = useQueueRouteAction()
 
     // ========================================
     // ESTADOS DE UI
@@ -214,10 +218,38 @@ export function useRouteActions(
     const [popupConcluirRota, setPopupConcluirRota] = useState(false)
     const [navigationPopup, setNavigationPopup] = useState(false)
     const [navigationStop, setNavigationStop] = useState<Parada | null>(null)
+    // A hora do toque em iniciar/concluir: se a chamada cair por rede (até 60 s depois), é a hora do fato na fila.
+    const toqueInicio = useRef<string | undefined>(undefined)
+    const toqueConclusao = useRef<string | undefined>(undefined)
 
     // ========================================
     // MUTATIONS
     // ========================================
+
+    // Sem rede (ou a chamada caiu por rede): início e conclusão vão para a fila com o corpo do endpoint online
+    // (nenhum) e a tela segue como em sucesso; a projeção local já mostra a rota em andamento/concluída.
+    const enfileirarInicio = useCallback(async () => {
+        try {
+            await queueRouteAction({ kind: 'ROUTING_START', routingId: rotaId, payload: {}, occurredAt: toqueInicio.current })
+        } catch (error) {
+            showToast({ message: mensagemDaApi(error, 'Não foi possível iniciar a rota. Tente novamente.'), type: 'error' })
+            onStartError?.(error)
+            return
+        }
+        onRouteStarted?.()
+    }, [queueRouteAction, rotaId, showToast, onStartError, onRouteStarted])
+
+    const enfileirarConclusao = useCallback(async () => {
+        try {
+            await queueRouteAction({ kind: 'ROUTING_COMPLETE', routingId: rotaId, payload: {}, occurredAt: toqueConclusao.current })
+        } catch (error) {
+            showToast({ message: mensagemDaApi(error, 'Não foi possível concluir a rota. Tente novamente.'), type: 'error' })
+            onCompleteError?.(error)
+            return
+        }
+        setPopupConcluirRota(false)
+        onRouteCompleted?.()
+    }, [queueRouteAction, rotaId, showToast, onCompleteError, onRouteCompleted])
 
     // Mutation para iniciar rota
     const {
@@ -228,6 +260,10 @@ export function useRouteActions(
             onRouteStarted?.()
         },
         onError: (error) => {
+            if (erroDeRede(error)) {
+                void enfileirarInicio()
+                return
+            }
             console.error('[useRouteActions] Erro ao iniciar rota:', error)
             // Pré-rota pendente (F2 item 14) não é falha: quem chama abre o formulário.
             if (!isPreRouteFormRequiredError(error)) {
@@ -247,6 +283,10 @@ export function useRouteActions(
             onRouteCompleted?.()
         },
         onError: (error) => {
+            if (erroDeRede(error)) {
+                void enfileirarConclusao()
+                return
+            }
             console.error('[useRouteActions] Erro ao concluir rota:', error)
             showToast({ message: 'Não foi possível concluir a rota. Tente novamente.', type: 'error' })
             onCompleteError?.(error)
@@ -265,8 +305,13 @@ export function useRouteActions(
             console.error('[useRouteActions] rotaId não fornecido')
             return
         }
+        toqueInicio.current = new Date().toISOString()
+        if (vaiParaAFila(rotaId)) {
+            void enfileirarInicio()
+            return
+        }
         startRouting(rotaId)
-    }, [rotaId, startRouting])
+    }, [rotaId, startRouting, enfileirarInicio])
 
     /**
      * Conclui a rota
@@ -276,8 +321,13 @@ export function useRouteActions(
             console.error('[useRouteActions] rotaId não fornecido')
             return
         }
+        toqueConclusao.current = new Date().toISOString()
+        if (vaiParaAFila(rotaId)) {
+            void enfileirarConclusao()
+            return
+        }
         completeRouting(rotaId)
-    }, [rotaId, completeRouting])
+    }, [rotaId, completeRouting, enfileirarConclusao])
 
     /**
      * Abre navegação para uma parada

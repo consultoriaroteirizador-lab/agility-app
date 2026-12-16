@@ -5,6 +5,7 @@ import { Box, Button } from '@/components';
 import Modal from '@/components/Modal/Modal';
 import { RoutingStatus } from '@/domain/agility/routing/dto/types';
 import { useFindOneRouting, useReopenStop } from '@/domain/agility/routing/useCase';
+import { avisarSeSemInternet } from '@/services/offline/runOrQueue';
 import { useToastService } from '@/services/Toast/useToast';
 import { measure } from '@/theme';
 
@@ -53,7 +54,14 @@ export function ReabrirParada({ serviceId, routingId, failed }: ReabrirParadaPro
                 text="A parada volta pendente no fim da rota. Você só pode reabrir uma vez. O motivo do insucesso fica registrado."
                 buttonActionTitle={isLoading ? 'Reabrindo...' : 'Reabrir'}
                 buttonCloseTitle="Cancelar"
-                onPress={() => reopenStop({ routingId, serviceId })}
+                onPress={() => {
+                    // Reabrir muda a ordem da rota no servidor: só com internet.
+                    if (avisarSeSemInternet(showToast)) {
+                        setConfirmando(false);
+                        return;
+                    }
+                    reopenStop({ routingId, serviceId });
+                }}
                 onClose={() => setConfirmando(false)}
             />
         </Box>

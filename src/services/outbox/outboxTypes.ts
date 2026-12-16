@@ -1,4 +1,14 @@
-export type OutboxKind = 'FUEL_ENTRY'
+/** Abastecimento (Parte 1) e as ações da rota feitas sem rede (Parte 2: `RouteActionKind` em services/offline). */
+export type OutboxKind =
+  | 'FUEL_ENTRY'
+  | 'ROUTING_START'
+  | 'SERVICE_START'
+  | 'SERVICE_ATTENDANCE'
+  | 'LINE_CHECK'
+  | 'FORM_ANSWER'
+  | 'SERVICE_COMPLETION'
+  | 'SERVICE_OCCURRENCE'
+  | 'ROUTING_COMPLETE'
 export type OutboxStatus = 'PENDING' | 'FAILED'
 
 export interface OutboxItem {

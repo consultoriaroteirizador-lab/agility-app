@@ -12,6 +12,7 @@ import { segundosAteExpirar } from '@/domain/agility/offer/offerExpiry';
 import { payloadDeAceite, useAcceptRouting, useFindBroadcastingRoutings } from '@/domain/agility/routing/useCase';
 import { useAuthCredentialsService } from '@/services';
 import { KEY_OFERTAS, desfechoDoAceite } from '@/services/offer/acceptOfferError';
+import { avisarSeSemInternet } from '@/services/offline/runOrQueue';
 import { useToastService } from '@/services/Toast/useToast';
 import { measure } from '@/theme';
 
@@ -288,6 +289,8 @@ export default function OfertasScreen() {
   }, [routings]);
 
   const handleAceitar = (routingId: string) => {
+    // O aceite precisa do servidor na hora (outra pessoa pode pegar a oferta): sem rede não tenta.
+    if (avisarSeSemInternet(showToast)) return;
     setAcceptingId(routingId);
     const totalValue = routings.find((r) => r.id === routingId)?.totalValue;
     acceptRouting({

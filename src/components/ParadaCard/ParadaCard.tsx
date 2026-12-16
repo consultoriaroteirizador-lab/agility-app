@@ -25,6 +25,8 @@ export interface ParadaCardData {
     number?: string | null;
   } | null;
   addressId?: string | null;
+  /** Ação da parada ainda na fila de envio (feita sem internet). */
+  __pendingSync?: boolean;
 }
 
 export interface ParadaCardProps {
@@ -155,6 +157,12 @@ export function ParadaCard({
             <Text preset="text12" color="gray400"> #{parada.identificationCode}</Text>
           )}
         </Text>
+
+        {parada.__pendingSync && (
+          <Text preset="text12" color="gray600" marginBottom="y2">
+            Aguardando envio
+          </Text>
+        )}
 
         {/* Endereco e horario */}
         <Box flexDirection="row" alignItems="center" gap="x8">

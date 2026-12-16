@@ -13,6 +13,7 @@ import type { OrderOccurrenceReasonResponse } from '@/domain/agility/order-occur
 import { useFindOccurrenceReasons } from '@/domain/agility/order-occurrence-reason/useCase';
 import { useRoutingHandoff } from '@/domain/agility/routing/useCase/useRoutingHandoff';
 import { uploadBase64Signature, uploadMultipleServicePhotos } from '@/domain/agility/service/serviceUploadUtils';
+import { avisarSeSemInternet } from '@/services/offline/runOrQueue';
 import { loadOccurrenceReasonsMirror } from '@/services/storage/occurrenceReasonsStorage';
 import { useToastService } from '@/services/Toast/useToast';
 import { measure } from '@/theme';
@@ -147,6 +148,8 @@ export function TransferComprovanteStep({ routingId, onBack, onDone }: { routing
 
     async function onConfirm() {
         if (!canSubmit || submitting || fotoOcupada) return;
+        // A entrega no CD precisa do servidor na hora (o retorno e a conferência saem da resposta).
+        if (avisarSeSemInternet(showToast)) return;
 
         // Guarda de submit: `outcomes` acumula durante uma conferência longa no
         // CD; se o motivo foi escolhido a partir do espelho offline e o

@@ -92,7 +92,7 @@ describe('Sair com lançamentos na fila', () => {
     }
 
     it('PENDING e FAILED: "serão enviados" conta só os PENDING; os FAILED têm frase própria; a saída não apaga a fila', () => {
-        mockOutbox.mockReturnValue([{ status: 'PENDING' }, { status: 'PENDING' }, { status: 'FAILED' }]);
+        mockOutbox.mockReturnValue([{ kind: 'FUEL_ENTRY', status: 'PENDING' }, { kind: 'FUEL_ENTRY', status: 'PENDING' }, { kind: 'FUEL_ENTRY', status: 'FAILED' }]);
         const t = textsOf(abrirSair());
         expect(t).toContain('Há 2 abastecimento(s) ainda não enviado(s). Eles serão enviados quando você entrar de novo com esta conta.');
         expect(t).toContain('Há 1 abastecimento(s) não enviado(s) com erro; veja o histórico.');
@@ -100,17 +100,35 @@ describe('Sair com lançamentos na fila', () => {
     });
 
     it('só FAILED: não promete envio, aponta o histórico', () => {
-        mockOutbox.mockReturnValue([{ status: 'FAILED' }, { status: 'FAILED' }]);
+        mockOutbox.mockReturnValue([{ kind: 'FUEL_ENTRY', status: 'FAILED' }, { kind: 'FUEL_ENTRY', status: 'FAILED' }]);
         const t = textsOf(abrirSair());
         expect(t).toContain('Há 2 abastecimento(s) não enviado(s) com erro; veja o histórico.');
         expect(t.filter((x) => x.includes('serão enviados'))).toEqual([]);
     });
 
     it('só PENDING: só a frase do envio', () => {
-        mockOutbox.mockReturnValue([{ status: 'PENDING' }]);
+        mockOutbox.mockReturnValue([{ kind: 'FUEL_ENTRY', status: 'PENDING' }]);
         const t = textsOf(abrirSair());
         expect(t).toContain('Há 1 abastecimento(s) ainda não enviado(s). Eles serão enviados quando você entrar de novo com esta conta.');
         expect(t.filter((x) => x.includes('com erro'))).toEqual([]);
+    });
+
+    it('ações da rota na fila (com ou sem abastecimento): conta todas as PENDING, numa frase só', () => {
+        mockOutbox.mockReturnValue([
+            { kind: 'SERVICE_COMPLETION', status: 'PENDING' },
+            { kind: 'ROUTING_COMPLETE', status: 'PENDING' },
+            { kind: 'FUEL_ENTRY', status: 'PENDING' },
+            { kind: 'SERVICE_START', status: 'FAILED' },
+        ]);
+        const t = textsOf(abrirSair());
+        expect(t).toContain('Há 3 ações ainda não enviadas. Elas serão enviadas quando você entrar de novo com esta conta.');
+        expect(t.filter((x) => x.includes('abastecimento(s) ainda não enviado(s)'))).toEqual([]);
+    });
+
+    it('uma ação da rota na fila: singular', () => {
+        mockOutbox.mockReturnValue([{ kind: 'SERVICE_OCCURRENCE', status: 'PENDING' }]);
+        const t = textsOf(abrirSair());
+        expect(t).toContain('Há 1 ação ainda não enviada. Ela será enviada quando você entrar de novo com esta conta.');
     });
 
     it('sem pendência, a confirmação de sempre, sem aviso', () => {

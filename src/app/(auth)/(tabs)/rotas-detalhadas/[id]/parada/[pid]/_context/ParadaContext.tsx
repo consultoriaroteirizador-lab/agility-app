@@ -9,8 +9,10 @@ import {
   useRef,
 } from 'react';
 
+import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import * as ImagePicker from 'expo-image-picker';
 
+import { erroDeRede, erroTransitorio } from '@/api/apiErrorMessage';
 import { ServiceFlowTheme } from '@/components';
 import type { AddressResponse } from '@/domain/agility/address/dto';
 import { useFindOneAddress } from '@/domain/agility/address/useCase';
@@ -24,7 +26,7 @@ import { useCreateFormGroupAnswer } from '@/domain/agility/form-group-answer/use
 import type { ServiceDraftData, ServiceResponse } from '@/domain/agility/service/dto';
 import type { ServiceLine } from '@/domain/agility/service/dto/response/service-line.response';
 import { PaymentMethodType, ServiceStatus, ServiceType } from '@/domain/agility/service/dto/types';
-import { hasPickupLines, serviceLines } from '@/domain/agility/service/serviceLines';
+import { hasPickupLines, lineRoute, serviceLines } from '@/domain/agility/service/serviceLines';
 import { serviceService } from '@/domain/agility/service/serviceService';
 import { uploadMultipleServicePhotos, uploadBase64Signature } from '@/domain/agility/service/serviceUploadUtils';
 import {
@@ -34,6 +36,9 @@ import {
   useGetServiceDraft,
   useSaveServiceDraft,
 } from '@/domain/agility/service/useCase';
+import { KEY_FORM_GROUPS } from '@/domain/queryKeys';
+import { runOrQueue, semInternet, uriNoAparelho } from '@/services/offline/runOrQueue';
+import { useQueueRouteAction } from '@/services/offline/useQueueRouteAction';
 import {
   clearParadaDraft,
   loadParadaDraft,
@@ -94,6 +99,11 @@ export interface PickupEvidence {
   receivedByRelationLabel?: string;
   signatureUrl?: string;
   photoUrls: string[];
+  /**
+   * Fotos da coleta que ainda não subiram (sem rede): a URI no aparelho, na ordem. Vão como arquivo na conclusão
+   * enfileirada (`pickupCompletion.photoProof`). Não entram no rascunho.
+   */
+  localPhotoUris?: string[];
   notes?: string;
 }
 
@@ -279,7 +289,27 @@ interface ParadaProviderProps {
   rotaId: string;
 }
 
+/**
+ * Busca pelo cache do React Query sem nunca travar: `networkMode: 'always'` faz o `fetchQuery` tentar a
+ * request mesmo com o `onlineManager` offline (por padrão ele pausaria e a promessa nunca resolveria).
+ * `staleTime: 0`: online sempre busca (o cache de 5 min do client serviria linhas já conferidas como
+ * pendentes). Se a request falha por rede,
+ * usa o que já está no cache; sem cache, repassa o erro como sempre foi.
+ */
+async function fetchComCache<T>(client: QueryClient, queryKey: readonly unknown[], queryFn: () => Promise<T>): Promise<T> {
+  try {
+    return await client.fetchQuery({ queryKey, queryFn, networkMode: 'always', retry: false, staleTime: 0 });
+  } catch (error) {
+    if (erroDeRede(error) || erroTransitorio(error)) {
+      const emCache = client.getQueryData<T>(queryKey);
+      if (emCache !== undefined) return emCache;
+    }
+    throw error;
+  }
+}
+
 export function ParadaProvider({ children, serviceId, rotaId }: ParadaProviderProps) {
+  const queryClient = useQueryClient();
   // Buscar dados do serviço
   const { service, isLoading, isError, isRefetching: isServiceRefetching } = useFindOneService(serviceId);
 
@@ -380,6 +410,7 @@ export function ParadaProvider({ children, serviceId, rotaId }: ParadaProviderPr
   // Check de linha na rota da família (fase 3C): a falha volta pelo checkLineAsync e vira toast
   const { checkLineAsync } = useCheckLine();
   const { showToast } = useToastService();
+  const queueRouteAction = useQueueRouteAction();
 
   // Hook para criar form group answers
   const createFormGroupAnswerMutation = useCreateFormGroupAnswer();
@@ -608,7 +639,12 @@ export function ParadaProvider({ children, serviceId, rotaId }: ParadaProviderPr
     setLinesState(prev => ({ ...prev, loading: true }));
 
     try {
-      const response = await serviceService.getLines(serviceId, service.serviceType);
+      // Mesma chave de `useGetServiceLines`: o cache é um só (e é o que o app lê sem rede).
+      const response = await fetchComCache(
+        queryClient,
+        ['serviceLines', serviceId, lineRoute(service.serviceType)],
+        () => serviceService.getLines(serviceId, service.serviceType),
+      );
       if (response.success && response.result) {
         confirmedLinesRef.current = new Map(response.result.map((l) => [l.id, l]));
         setLinesState(linesStateOf(response.result));
@@ -628,11 +664,29 @@ export function ParadaProvider({ children, serviceId, rotaId }: ParadaProviderPr
         }
       }, 4000);
     }
-  }, [serviceId, service, linhasDoServico]);
+  }, [serviceId, service, linhasDoServico, queryClient]);
 
   const checkLine = useCallback(async (lineId: string, data: LineCheckData): Promise<boolean> => {
     if (!serviceId) return false;
     const serviceType = service?.serviceType ?? null;
+
+    // Sem rede (ou o check caiu por rede): vai para a fila com o corpo do check mais a linha e a família, e a
+    // marcação fica como em sucesso (o mesmo remendo do cache). A foto ainda no aparelho sempre vai pela fila,
+    // que a sobe antes de enviar: o PATCH online não sabe o que fazer com um arquivo local.
+    const fotoNoAparelho = uriNoAparelho(data.photoProof) ? data.photoProof : undefined;
+    // A hora do fato: o toque, não a de enfileirar (a chamada online pode cair por timeout).
+    const occurredAt = new Date().toISOString();
+    const enfileirar = () => {
+      const { photoProof, ...semFoto } = data;
+      return queueRouteAction({
+        kind: 'LINE_CHECK',
+        routingId: rotaId,
+        serviceId,
+        payload: { ...(fotoNoAparelho ? semFoto : { ...semFoto, ...(photoProof ? { photoProof } : {}) }), lineId, family: lineRoute(serviceType) },
+        ...(fotoNoAparelho ? { localFiles: [{ field: 'photoProof' as const, uris: [fotoNoAparelho] }] } : {}),
+        occurredAt,
+      });
+    };
 
     // Marca na hora e envia; na falha, desfaz só esta marcação e avisa por toast (fase 3C, C5).
     // Não espera a resposta: o modal de check fecha na hora, como antes.
@@ -640,15 +694,24 @@ export function ParadaProvider({ children, serviceId, rotaId }: ParadaProviderPr
       lineId,
       data,
       confirmed: () => confirmedLinesRef.current.get(lineId),
-      onConfirmed: (line) => { confirmedLinesRef.current.set(lineId, line); },
+      onConfirmed: (line) => {
+        confirmedLinesRef.current.set(lineId, line);
+        // O cache lido sem rede (mesma chave de `useGetServiceLines`) acompanha o check; sem invalidar,
+        // que pausaria offline. Só remenda a entrada que já existe, no formato cru da resposta.
+        queryClient.setQueryData<{ result?: ServiceLine[] }>(
+          ['serviceLines', serviceId, lineRoute(serviceType)],
+          (old) => (old?.result ? { ...old, result: old.result.map((l) => (l.id === lineId ? line : l)) } : old),
+        );
+      },
       marker: new Date().toISOString(),
       update: setLinesState,
-      send: () => checkLineAsync({ serviceId, serviceType, lineId, data }),
+      send: () =>
+        fotoNoAparelho ? enfileirar() : runOrQueue(() => checkLineAsync({ serviceId, serviceType, lineId, data }), enfileirar, rotaId),
       notifyError: (message) => showToast({ message, type: 'error' }),
     });
 
     return true;
-  }, [serviceId, service?.serviceType, checkLineAsync, showToast]);
+  }, [serviceId, service?.serviceType, checkLineAsync, showToast, queryClient, queueRouteAction, rotaId]);
 
   // Função para marcar check como completo
   const completeCheck = useCallback(() => {
@@ -671,6 +734,10 @@ export function ParadaProvider({ children, serviceId, rotaId }: ParadaProviderPr
     const photoUrls = (photos as { uri: string; __s3Url?: string }[])
       .map((p) => p.__s3Url ?? (p.uri.startsWith('http') ? p.uri : undefined))
       .filter((u): u is string => !!u);
+    // Sem rede a foto fica no aparelho: guarda a URI para a conclusão enfileirada não a perder.
+    const localPhotoUris = (photos as { uri: string; __s3Url?: string; __localUri?: string }[])
+      .filter((p) => !p.__s3Url && !p.uri.startsWith('http'))
+      .map((p) => p.__localUri ?? p.uri);
     const sigUrl = signature ?? undefined;
 
     setPickupEvidence({
@@ -681,6 +748,7 @@ export function ParadaProvider({ children, serviceId, rotaId }: ParadaProviderPr
       receivedByRelationLabel: recipient.relationLabel,
       signatureUrl: sigUrl,
       photoUrls,
+      ...(localPhotoUris.length > 0 ? { localPhotoUris } : {}),
       notes: observation || undefined,
     });
 
@@ -719,7 +787,7 @@ export function ParadaProvider({ children, serviceId, rotaId }: ParadaProviderPr
     try {
       const groups: FormGroupResponse[] = [];
       for (const id of ids) {
-        const response = await formGroupService.findOne(id);
+        const response = await fetchComCache(queryClient, [KEY_FORM_GROUPS, id], () => formGroupService.findOne(id));
         if (response.result) {
           groups.push(response.result);
         }
@@ -729,7 +797,7 @@ export function ParadaProvider({ children, serviceId, rotaId }: ParadaProviderPr
       console.error('Error fetching form groups:', error);
       setFormState(prev => ({ ...prev, loading: false }));
     }
-  }, [service?.formGroupIds]);
+  }, [service?.formGroupIds, queryClient]);
 
   // Atualizar resposta de uma pergunta
   const setFormAnswer = useCallback((questionId: string, value: string | string[]) => {
@@ -756,18 +824,24 @@ export function ParadaProvider({ children, serviceId, rotaId }: ParadaProviderPr
       })).filter(fa => fa.answers.length > 0);
 
       if (formAnswers.length > 0) {
-        await createFormGroupAnswerMutation.createFormGroupAnswer({
+        const answer = {
           formGroupId: fg.id,
           respondedAt: new Date().toISOString(),
           entityType: FormEntityType.SERVICE,
           entityId: service.id,
           formAnswers,
-        });
+        };
+        // Sem rede (ou caiu por rede): a resposta vai para a fila com o mesmo corpo e o wizard segue.
+        await runOrQueue(
+          () => createFormGroupAnswerMutation.createFormGroupAnswer(answer),
+          () => queueRouteAction({ kind: 'FORM_ANSWER', routingId: rotaId, serviceId: service.id, payload: { ...answer }, occurredAt: answer.respondedAt }),
+          rotaId,
+        );
       }
     }
 
     setFormState(prev => ({ ...prev, formCompleted: true }));
-  }, [service?.id, formState.formGroups, formState.formAnswersMap, createFormGroupAnswerMutation]);
+  }, [service?.id, formState.formGroups, formState.formAnswersMap, createFormGroupAnswerMutation, queueRouteAction, rotaId]);
 
   // Auto-fetch form groups quando service carregar com formGroupIds
   useEffect(() => {
@@ -954,7 +1028,7 @@ export function ParadaProvider({ children, serviceId, rotaId }: ParadaProviderPr
 
     type MaybeUploadingAsset = ImagePicker.ImagePickerAsset & {
       __s3Url?: string;
-      __uploadStatus?: 'uploading' | 'uploaded' | 'failed';
+      __uploadStatus?: 'uploading' | 'uploaded' | 'failed' | 'offline';
       __localUri?: string;
     };
 
@@ -964,6 +1038,8 @@ export function ParadaProvider({ children, serviceId, rotaId }: ParadaProviderPr
       if (p.__uploadStatus === 'uploading') return false;
       if (p.__uploadStatus === 'uploaded') return false;
       if (p.__uploadStatus === 'failed') return false; // requires manual retry via retryPhotoUpload
+      // Tirada sem rede: fica no aparelho até a finalização (sobe online ou vai na fila); não repete aqui.
+      if (p.__uploadStatus === 'offline') return false;
       if (inFlightUploadsRef.current.has(p.uri)) return false;
       return true;
     });
@@ -972,6 +1048,17 @@ export function ParadaProvider({ children, serviceId, rotaId }: ParadaProviderPr
 
     // Mark them as uploading synchronously (single setPhotos call) so we don't re-enter.
     const markedUris = new Set(pending.map(p => p.uri));
+    // Sem rede nem tenta: a foto fica no aparelho, sem marca de erro. Nenhuma se perde.
+    if (semInternet()) {
+      setPhotos(prev =>
+        (prev as MaybeUploadingAsset[]).map(p =>
+          markedUris.has(p.uri)
+            ? ({ ...p, __localUri: p.uri, __uploadStatus: 'offline' } as unknown as ImagePicker.ImagePickerAsset)
+            : p,
+        ),
+      );
+      return;
+    }
     pending.forEach(p => inFlightUploadsRef.current.add(p.uri));
     setPhotos(prev =>
       (prev as MaybeUploadingAsset[]).map(p =>
@@ -1007,7 +1094,8 @@ export function ParadaProvider({ children, serviceId, rotaId }: ParadaProviderPr
           (prev as MaybeUploadingAsset[]).map(p => {
             const localKey = p.__localUri ?? p.uri;
             if (localKey !== asset.uri) return p;
-            return { ...p, __uploadStatus: 'failed', __localUri: localKey } as unknown as ImagePicker.ImagePickerAsset;
+            // Sem resposta do servidor (a rede caiu): fica no aparelho como as tiradas sem rede.
+            return { ...p, __uploadStatus: erroDeRede(err) ? 'offline' : 'failed', __localUri: localKey } as unknown as ImagePicker.ImagePickerAsset;
           }),
         );
       } finally {

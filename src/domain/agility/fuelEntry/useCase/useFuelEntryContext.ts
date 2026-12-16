@@ -15,8 +15,10 @@ const CONTEXT_KEY = [KEY_FUEL_ENTRIES, 'context'];
 /**
  * Placa, combustível sugerido e último odômetro. 422 (sem veículo, veículo de outra filial, elétrico) é
  * resposta definitiva: sem retry, e o menu esconde o "Abastecer". Sem rede ou 5xx, tenta de novo:
- * o QueryClient do app não tem retry, foco nem onlineManager, e uma falha passageira virava definitiva.
- * Sem rede e com espelho do dono (último contexto bom), devolve o espelho em vez de falhar.
+ * o QueryClient do app não tem retry nem foco, e uma falha passageira virava definitiva.
+ * Sem rede e com espelho do dono (último contexto bom), devolve o espelho em vez de falhar. Por isso a query é
+ * `networkMode: 'always'`: com o onlineManager offline ela ficaria pausada, o `queryFn` (e o espelho) nunca rodaria
+ * e o menu esconderia o "Abastecer" justo na partida a frio sem rede.
  * Timeout não: cada tentativa espera os 60 s do `apiAgility`, e a tela Abastecer ficaria ~3 min no spinner.
  * Voltar ao Menu (`refetchIfFailed`) ou o "Tentar novamente" da tela buscam de novo.
  */
@@ -40,6 +42,7 @@ export function useFuelEntryContext() {
             }
         },
         enabled: isAuthenticated,
+        networkMode: 'always',
         retry: (failureCount, error) => erroTransitorio(error) && !erroDeTimeout(error) && failureCount < 2,
         staleTime: 1000 * 60 * 5,
     });

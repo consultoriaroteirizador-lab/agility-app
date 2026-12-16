@@ -296,6 +296,14 @@ export function ParadaListItem({
                     )}
                 </Box>
 
+                {parada.pedidos.some((p) => (p as { __pendingSync?: boolean }).__pendingSync === true) && (
+                    <Box marginBottom="y4">
+                        <Text preset="text12" color="gray600">
+                            Aguardando envio
+                        </Text>
+                    </Box>
+                )}
+
                 {parada.enderecoRepetido && (
                     <Box marginBottom="y4">
                         <Text preset="text12" color="gray600">

@@ -27,6 +27,8 @@ export function useRegisterOccurrence(options?: MutationOptions<BaseResponse<Occ
     return {
         isLoading: mutation.isLoading,
         registerOccurrence: (variables: RegisterOccurrenceParams) => mutation.mutate(variables),
+        // Aguardável: a tela de insucesso precisa saber se caiu por rede para mandar à fila offline.
+        registerOccurrenceAsync: (variables: RegisterOccurrenceParams) => mutation.mutateAsync(variables),
         isSuccess: mutation.isSuccess,
         isError: mutation.isError,
     }

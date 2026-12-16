@@ -6,9 +6,10 @@ import { ButtonBack } from '@/components/Button/ButtonBack';
 import Modal from '@/components/Modal/Modal';
 import { SignatureCanvas } from '@/components/SignatureCanvas';
 import { requirementsForServiceType } from '@/domain/agility/company/completionRequirements';
-import { codeLooksValid, resolveCodeRequirement } from '@/domain/agility/service/codeGate';
+import { CODE_INVALID_OFFLINE, codeLooksValid, resolveCodeRequirement } from '@/domain/agility/service/codeGate';
 import { PaymentMethodType } from '@/domain/agility/service/dto/types';
 import { useCashReturnDueDays } from '@/domain/agility/wallet/useCase/useWithdrawalAllowance';
+import { useIsOnline } from '@/services/network/useIsOnline';
 import { measure } from '@/theme';
 import { formatCurrency } from '@/utils/formatCurrency';
 import { parseBRLToCents } from '@/utils/parseCurrency';
@@ -170,7 +171,11 @@ export function SharedEtapaFinalizacao({ serviceType }: SharedEtapaFinalizacaoPr
   const paymentPending = !!service?.requiresPayment && (!paymentAmount || !paymentMethod);
 
   // Código de confirmação de entrega (T3) — exigido/bypass conforme configuração da empresa.
-  const { required: deliveryCodeRequired, allowBypass: deliveryCodeAllowBypass } = resolveCodeRequirement(
+  const {
+    required: deliveryCodeRequired,
+    allowBypass: deliveryCodeAllowBypass,
+    allowOfflineCheck: deliveryCodeAllowOfflineCheck,
+  } = resolveCodeRequirement(
     service,
     'DELIVERY'
   );
@@ -182,6 +187,11 @@ export function SharedEtapaFinalizacao({ serviceType }: SharedEtapaFinalizacaoPr
   // Pendente quando o código é obrigatório e nem o código nem um bypass válido foram informados.
   const deliveryCodePending =
     deliveryCodeRequired && !deliveryCodeFilled && !(deliveryCodeAllowBypass && bypassReasonValid);
+  // Sem internet o aparelho só confere a forma do código: com 5 dígitos que não fecham, diz que o código está errado
+  // em vez de pedir para informar. Online segue a frase de sempre (quem confere é o servidor).
+  const isOnline = useIsOnline();
+  const deliveryCodeInvalidOffline =
+    !isOnline && deliveryCodeAllowOfflineCheck && /^\d{5}$/.test(deliveryCode.trim()) && !deliveryCodeFilled;
 
   // Spec 4.3: dinheiro em mão vira dívida para todo motorista, não só o funcionário.
   const showCashDebtWarning = showsCashDebtWarning(paymentMethod);
@@ -522,7 +532,9 @@ export function SharedEtapaFinalizacao({ serviceType }: SharedEtapaFinalizacaoPr
               )}
               {canFinalize && !paymentPending && deliveryCodePending && (
                 <Text preset="text12" color="primary100" textAlign="center" marginTop="y8">
-                  * Informe o código de entrega{deliveryCodeAllowBypass ? ' ou o motivo' : ''} antes de finalizar
+                  {deliveryCodeInvalidOffline
+                    ? `* ${CODE_INVALID_OFFLINE}`
+                    : `* Informe o código de entrega${deliveryCodeAllowBypass ? ' ou o motivo' : ''} antes de finalizar`}
                 </Text>
               )}
             </Box>

@@ -1,10 +1,10 @@
+import { compressReceipt } from '../receiptPhoto';
+
 const mockManipulate = jest.fn();
 jest.mock('expo-image-manipulator', () => ({
     manipulateAsync: (...a: unknown[]) => mockManipulate(...a),
     SaveFormat: { JPEG: 'jpeg' },
 }));
-
-import { compressReceipt } from '../receiptPhoto';
 
 beforeEach(() => mockManipulate.mockReset().mockResolvedValue({ uri: 'file://comprimida.jpg' }));
 

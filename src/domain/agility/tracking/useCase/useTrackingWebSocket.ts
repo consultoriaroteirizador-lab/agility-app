@@ -21,7 +21,7 @@ export interface TrackingWebSocketOptions {
   /** Rota atualizada no backend (replan, re-projeção de ETA por atraso, etc.). */
   onRoutingUpdated?: (data: { id?: string } & Record<string, unknown>) => void;
   /** Serviço/parada atualizado (status, ETA re-projetada, etc.). */
-  onServiceUpdated?: (data: { id?: string; routingId?: string } & Record<string, unknown>) => void;
+  onServiceUpdated?: (data: { id?: string; routingId?: string; message?: string } & Record<string, unknown>) => void;
   /** Nova oferta disponível para o motorista (uberização).
    *  Emitido pelo backend em `offer.available` na sala `user:${keycloakUserId}`. */
   onOfferAvailable?: (offer: OfferPayload) => void;
@@ -108,7 +108,7 @@ export function useTrackingWebSocket(options: TrackingWebSocketOptions = {}) {
     const offs = [
       on('driver_location_updated', (d: DriverLocationUpdate) => optionsRef.current.onDriverLocationUpdate?.(d)),
       on('routing_updated', (d: { id?: string }) => optionsRef.current.onRoutingUpdated?.(d)),
-      on('service_updated', (d: { id?: string; routingId?: string }) => optionsRef.current.onServiceUpdated?.(d)),
+      on('service_updated', (d: { id?: string; routingId?: string; message?: string }) => optionsRef.current.onServiceUpdated?.(d)),
       on('offer.available', (o: OfferPayload) => optionsRef.current.onOfferAvailable?.(o)),
       on('disconnect', () => optionsRef.current.onDisconnect?.()),
       on('connect_error', (e: Error) => optionsRef.current.onError?.(e)),

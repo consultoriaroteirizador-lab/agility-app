@@ -20,8 +20,11 @@ const handlers = new Map<OutboxKind, OutboxHandler>()
  */
 const STATUS_DE_ESPERA = [401, 408, 429]
 
-/** Vale tentar de novo depois: sem rede, 5xx, ou um dos status de espera. Uma recusa de verdade marca FAILED. */
-function tentarDeNovo(error: unknown): boolean {
+/**
+ * Vale tentar de novo depois: sem rede, 5xx, ou um dos status de espera. Uma recusa de verdade marca FAILED.
+ * Exportada para o handler que precisa saber, antes de relançar, se o item vai ficar na fila.
+ */
+export function tentarDeNovo(error: unknown): boolean {
   const status = (error as { response?: { status?: unknown } } | undefined)?.response?.status
   return erroTransitorio(error) || (typeof status === 'number' && STATUS_DE_ESPERA.includes(status))
 }
@@ -44,6 +47,24 @@ export function registerOutboxHandler(kind: OutboxKind, handler: OutboxHandler, 
 
 const SEM_ENVIO = 'Não foi possível enviar.'
 
+/**
+ * Recusa definitiva decidida no aparelho, com o texto pronto para o motorista (ex.: a foto sumiu do aparelho).
+ * Não tem status HTTP, então nunca é "tentar de novo": o item vira FAILED com esta mensagem e a fila segue.
+ */
+export class OutboxRefusal extends Error {
+  constructor(driverMessage: string) {
+    super(driverMessage)
+    this.name = 'OutboxRefusal'
+  }
+
+  /** Marca própria em vez de instanceof: subclasse de Error transpilada pode perder o protótipo. */
+  readonly outboxRefusal = true
+}
+
+function isOutboxRefusal(error: unknown): error is OutboxRefusal {
+  return (error as { outboxRefusal?: unknown } | null | undefined)?.outboxRefusal === true
+}
+
 /** Veio do servidor (ou do adapter da API): tem status HTTP ou o `error` que o interceptor monta. */
 function erroDaApi(error: unknown): boolean {
   const e = error as { response?: { status?: unknown }; error?: unknown } | null | undefined
@@ -55,6 +76,7 @@ function erroDaApi(error: unknown): boolean {
  * traria texto técnico, então vira a frase genérica; recusa do servidor usa o texto do tipo, se houver.
  */
 function textoDaRecusa(kind: OutboxKind, error: unknown): string {
+  if (isOutboxRefusal(error)) return error.message || SEM_ENVIO
   if (!erroDaApi(error)) return SEM_ENVIO
   const doTipo = failureMessages.get(kind)
   if (!doTipo) return mensagemDaApi(error, SEM_ENVIO)
@@ -67,7 +89,13 @@ function textoDaRecusa(kind: OutboxKind, error: unknown): string {
 
 // Uma drenagem por dono: dois donos nunca disputam o mesmo item, e a segunda chamada
 // do mesmo dono reaproveita a promise em curso em vez de reenviar o que já está no ar.
-const inFlight = new Map<string, { promise: Promise<DrainResult>; isCurrent: () => boolean }>()
+interface InFlightDrain {
+  promise: Promise<DrainResult>
+  isCurrent: () => boolean
+  /** Outro pedido chegou durante a drenagem: ao terminar, lê a fila de novo. */
+  again: boolean
+}
+const inFlight = new Map<string, InFlightDrain>()
 
 async function run(owner: string, store: OutboxStore, isCurrent: () => boolean): Promise<DrainResult> {
   const result: DrainResult = { sent: 0, failed: 0, stoppedOnNetwork: false }
@@ -105,6 +133,14 @@ async function run(owner: string, store: OutboxStore, isCurrent: () => boolean):
   return result
 }
 
+/**
+ * Espera as drenagens em curso (de qualquer dono) terminarem, inclusive a nova leitura da fila que um pedido feito
+ * durante a drenagem marca. Sem drenagem em curso, resolve na hora. Nunca rejeita.
+ */
+export function drenagensEmCurso(): Promise<void> {
+  return Promise.all([...inFlight.values()].map(e => e.promise.catch(() => undefined))).then(() => undefined)
+}
+
 export interface DrainOptions {
   /** Consultado antes de cada envio; false interrompe a drenagem sem tocar nos itens restantes. */
   isCurrent?: () => boolean
@@ -117,15 +153,35 @@ export function drainOutbox(
 ): Promise<DrainResult> {
   const isCurrent = opts.isCurrent ?? (() => true)
   const running = inFlight.get(owner)
-  // Drenagem em curso e ainda válida: compartilha. Se já foi cancelada (logout/unmount), ela vai parar
-  // sozinha após o envio em voo; a nova encadeia depois dela para nunca haver dois envios do mesmo dono ao mesmo tempo.
-  if (running && running.isCurrent()) return running.promise
+  // Drenagem em curso e ainda válida: compartilha. Ela leu a fila ao começar, então o item que entrou depois
+  // (a ação feita com rede atrás das que estão saindo) não está na lista dela: marca para ler de novo ao terminar.
+  // Se já foi cancelada (logout/unmount), ela vai parar sozinha após o envio em voo; a nova encadeia depois dela
+  // para nunca haver dois envios do mesmo dono ao mesmo tempo.
+  if (running && running.isCurrent()) {
+    running.again = true
+    return running.promise
+  }
   const previous = running?.promise.catch(() => undefined) ?? Promise.resolve()
+  const entry: InFlightDrain = { promise: Promise.resolve({ sent: 0, failed: 0, stoppedOnNetwork: false }), isCurrent, again: false }
+  const runUntilSettled = async (): Promise<DrainResult> => {
+    const total: DrainResult = { sent: 0, failed: 0, stoppedOnNetwork: false }
+    do {
+      entry.again = false
+      const r = await run(owner, store, isCurrent)
+      total.sent += r.sent
+      total.failed += r.failed
+      total.stoppedOnNetwork = r.stoppedOnNetwork
+      // Parou por rede: o próximo gatilho (rede voltando, primeiro plano) drena; repetir agora só falharia de novo.
+      if (r.stoppedOnNetwork) break
+    } while (entry.again && isCurrent())
+    return total
+  }
   const promise: Promise<DrainResult> = previous
-    .then(() => run(owner, store, isCurrent))
+    .then(runUntilSettled)
     .finally(() => {
       if (inFlight.get(owner)?.promise === promise) inFlight.delete(owner)
     })
-  inFlight.set(owner, { promise, isCurrent })
+  entry.promise = promise
+  inFlight.set(owner, entry)
   return promise
 }

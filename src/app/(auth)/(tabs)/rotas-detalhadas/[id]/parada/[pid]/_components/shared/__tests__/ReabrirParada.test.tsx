@@ -1,9 +1,13 @@
 import React from 'react';
 
 import { ThemeProvider } from '@shopify/restyle';
+import { onlineManager } from '@tanstack/react-query';
 import TestRenderer, { act } from 'react-test-renderer';
 
 import { theme } from '@/theme';
+
+
+import { ReabrirParada } from '../ReabrirParada';
 
 jest.mock('react-native-webview', () => ({ WebView: () => null }));
 jest.mock('@react-native-async-storage/async-storage', () =>
@@ -23,7 +27,8 @@ jest.mock('@/domain/agility/routing/useCase', () => ({
     useFindOneRouting: () => ({ routing: mockRoutingStatus ? { status: mockRoutingStatus } : null }),
     useReopenStop: () => ({ reopenStop: mockReopen, isLoading: false }),
 }));
-jest.mock('@/services/Toast/useToast', () => ({ useToastService: () => ({ showToast: jest.fn() }) }));
+const mockShowToast = jest.fn();
+jest.mock('@/services/Toast/useToast', () => ({ useToastService: () => ({ showToast: mockShowToast }) }));
 jest.mock('@/components/Modal/Modal', () => ({
     __esModule: true,
     default: (p: { isVisible: boolean; onPress: () => void }) => {
@@ -32,8 +37,6 @@ jest.mock('@/components/Modal/Modal', () => ({
         return p.isVisible ? <Text testID="modal-reabrir" onPress={p.onPress}>modal</Text> : null;
     },
 }));
-
-import { ReabrirParada } from '../ReabrirParada';
 
 function render(props: Partial<React.ComponentProps<typeof ReabrirParada>> = {}) {
     let tree!: TestRenderer.ReactTestRenderer;
@@ -75,5 +78,26 @@ describe('ReabrirParada (F6 item 22, tela da parada finalizada)', () => {
 
     it('sem rota: sem botão', () => {
         expect(botao(render({ routingId: null }))).toHaveLength(0);
+    });
+});
+
+describe('ReabrirParada sem rede (Task 11)', () => {
+    afterEach(() => {
+        onlineManager.setOnline(true);
+        mockReopen.mockReset();
+        mockShowToast.mockReset();
+    });
+
+    it('offline: avisa "Disponível só com internet." e não chama a API', () => {
+        mockRoutingStatus = 'IN_PROGRESS';
+        const tree = render();
+        act(() => botao(tree)[0].props.onPress());
+        onlineManager.setOnline(false);
+
+        act(() => tree.root.findByProps({ testID: 'modal-reabrir' }).props.onPress());
+
+        expect(mockReopen).not.toHaveBeenCalled();
+        expect(mockShowToast).toHaveBeenCalledWith({ message: 'Disponível só com internet.', type: 'error' });
+        expect(tree.root.findAll((n) => n.props.testID === 'modal-reabrir')).toHaveLength(0);
     });
 });

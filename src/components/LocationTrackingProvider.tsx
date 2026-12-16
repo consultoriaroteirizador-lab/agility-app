@@ -17,6 +17,9 @@ import { useLocationTracking, updateBackgroundGeolocationAuth } from '@/services
 import { initializeBackgroundGeolocation, cleanupBackgroundGeolocation, onAuthRefreshed, requestCurrentPosition } from '@/services/location/backgroundLocationService';
 import { shouldTrack } from '@/services/location/trackingGate';
 import { useOfferAlert } from '@/services/offer/OfferAlertProvider';
+import { recordCentralReview } from '@/services/offline/centralReview';
+import { useOutboxOwner } from '@/services/outbox/useOutboxSync';
+import { useToastService } from '@/services/Toast/useToast';
 
 /**
  * Componente que gerencia o rastreamento de localização automaticamente.
@@ -74,6 +77,8 @@ export function LocationTrackingProvider({ children }: { children: React.ReactNo
   // (auth)/_layout.tsx) decide exibir.
   const { pushOffer } = useOfferAlert();
   const queryClient = useQueryClient();
+  const outboxOwner = useOutboxOwner();
+  const { showToast } = useToastService();
 
   // WebSocket de telemetria (canal /monitoring). NÃO é o canal que envia
   // localizações — o SDK faz isso por HTTP direto. Aqui só recebemos updates
@@ -92,6 +97,12 @@ export function LocationTrackingProvider({ children }: { children: React.ReactNo
       // "Verificação em aparelho" do plano sem instrumentar o popup.
       console.log('[LocationTrackingProvider] offer.available', offer?.id);
       pushOffer(offer);
+    },
+    // A central revisou uma parada: a frase vai para o motorista em qualquer aba e fica guardada para ler depois.
+    onServiceUpdated: (data) => {
+      void recordCentralReview(outboxOwner, data).then((had) => {
+        if (had && data.message) showToast({ message: data.message });
+      });
     },
     onConnect: () => {
       console.log('[LocationTrackingProvider] WebSocket conectado ao /monitoring');

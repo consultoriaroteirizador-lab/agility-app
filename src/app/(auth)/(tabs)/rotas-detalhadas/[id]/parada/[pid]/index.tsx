@@ -4,18 +4,21 @@ import { Linking } from 'react-native';
 import { useQueryClient } from '@tanstack/react-query';
 import { useLocalSearchParams, usePathname, useRouter } from 'expo-router';
 
+import { erroDeRede } from '@/api/apiErrorMessage';
 import { ActivityIndicator, Box, Button, Text, TouchableOpacityBox, LocalIcon, ScreenBase, NavigationPopup, ServiceFlowTheme } from '@/components';
 import { ButtonBack } from '@/components/Button/ButtonBack';
 import Modal from '@/components/Modal/Modal';
 import { formatAddress } from '@/domain/agility/address/dto/response/address.response';
 import { useFindOneAddress } from '@/domain/agility/address/useCase';
 import { useGetMe } from '@/domain/agility/driver/useCase';
-import { useCompleteRouting, usePendingReturns } from '@/domain/agility/routing/useCase';
+import { usePendingReturns } from '@/domain/agility/routing/useCase';
 import { ServiceType } from '@/domain/agility/service/dto/types';
 import { linesTitle, serviceLines } from '@/domain/agility/service/serviceLines';
 import { useFindOneService, useFindServicesByRoutingId, useStartAttendance } from '@/domain/agility/service/useCase';
-import { KEY_ROUTINGS, KEY_SERVICES } from '@/domain/queryKeys';
+import { KEY_SERVICES } from '@/domain/queryKeys';
 import { formatHHmm } from '@/functions';
+import { vaiParaAFila } from '@/services/offline/runOrQueue';
+import { useQueueRouteAction } from '@/services/offline/useQueueRouteAction';
 import { useToastService } from '@/services/Toast/useToast';
 import { measure } from '@/theme';
 
@@ -39,6 +42,7 @@ import { Map } from './_components/shared/Map';
 import { StopArrivalView } from './_components/shared/StopArrivalView';
 import { TentativasAnteriores } from './_components/shared/TentativasAnteriores';
 import { useStopActions, useStopStatus, useUserLocation } from './_hooks';
+import { useConcluirRotaPelaParada } from './_hooks/useConcluirRotaPelaParada';
 import { TabType } from './_types/stop.types';
 import { resolveCompanyRules } from './_utils/companyRules';
 import { isValidCoordinate } from './_utils/mapUtils';
@@ -235,6 +239,7 @@ function StopDetailContent() {
     onSuccess: () => {},
     onError: () => {},
   });
+  const queueRouteAction = useQueueRouteAction();
 
   // `onOpen` do card do índice de notas. Só chama start-attendance quando a
   // nota AINDA NÃO está em atendimento (ou além) — reusa `resolveParadaAtendida`
@@ -259,7 +264,20 @@ function StopDetailContent() {
       // por isso este disparo específico abre mão dela; o botão "Estou aqui"
       // explícito (chegada da porta, acima) continua capturando via
       // `useStopActions`/`getCurrentCoords`.
-      void startAttendanceDaNotaAsync({ id: pid })
+      // Sem rede (ou caiu por rede): a chegada nesta nota vai para a fila com o mesmo corpo (vazio) e a
+      // projeção local já a mostra em atendimento. Se nem a fila grava, o aviso de sempre.
+      const toque = new Date().toISOString();
+      const enfileirarChegadaDaNota = () =>
+        queueRouteAction({ kind: 'SERVICE_ATTENDANCE', routingId: routeId, serviceId: pid, payload: {}, occurredAt: toque }).catch(() => {
+          showToast({ message: 'Não foi possível registrar a chegada nesta nota. Tente novamente ao abri-la.', type: 'error' });
+        });
+      const chegada = vaiParaAFila(routeId)
+        ? enfileirarChegadaDaNota()
+        : startAttendanceDaNotaAsync({ id: pid }).catch((error: unknown) => {
+          if (erroDeRede(error)) return enfileirarChegadaDaNota();
+          throw error;
+        });
+      void chegada
         .then(() => {
           // Revisão do Task 2 (finding, ronda 2): invalidar SÓ a lista da rota
           // não bastava — `GET /services/:id` desta nota (o que
@@ -298,7 +316,7 @@ function StopDetailContent() {
       pathname: rotaDaNotaDe(pedidosDaParada, pid, service?.serviceType),
       params: { id: routeId, pid },
     });
-  }, [pedidosDaParada, temEtapaPropriaAntesDoAtendimento, service?.serviceType, routeId, router, startAttendanceDaNotaAsync, queryClient, showToast]);
+  }, [pedidosDaParada, temEtapaPropriaAntesDoAtendimento, service?.serviceType, routeId, router, startAttendanceDaNotaAsync, queryClient, showToast, queueRouteAction]);
 
   // Local state
   const [activeTab, setActiveTab] = useState<TabType>('local');
@@ -315,18 +333,9 @@ function StopDetailContent() {
     service?.status === 'IN_ATTENDANCE'
   );
 
-  // Complete routing mutation (`queryClient` já foi obtido acima, perto do bloco de chegada da parada)
-  const {
-    completeRouting,
-    isLoading: isCompletingRouting,
-  } = useCompleteRouting({
-    onSuccess: async () => {
-      setShowConcluirRotaModal(false);
-      // Invalidar queries de rotas para recarregar a lista na tela principal
-      await queryClient.invalidateQueries({ queryKey: [KEY_ROUTINGS] });
-      router.replace('/(auth)/(tabs)');
-    },
-  });
+  // Concluir a rota: online ou, sem rede, pela fila (Task 11). Sai para a lista sem esperar o refetch.
+  const fecharConcluirRotaModal = useCallback(() => setShowConcluirRotaModal(false), []);
+  const { concluirRota, isConcluindo: isCompletingRouting } = useConcluirRotaPelaParada(routeId, fecharConcluirRotaModal);
 
   // Auto-redirect for DELIVERY and PICKUP service types
   useEffect(() => {
@@ -424,8 +433,8 @@ function StopDetailContent() {
 
   // Confirm complete routing
   const confirmCompleteRouting = useCallback(() => {
-    completeRouting(routeId);
-  }, [completeRouting, routeId]);
+    concluirRota();
+  }, [concluirRota]);
 
   // Map service type to label
   const getServiceTypeLabel = useCallback((): string => {

@@ -1,7 +1,8 @@
-import React, { useCallback, useMemo, useState } from 'react'
+import React, { useCallback, useMemo, useRef, useState } from 'react'
 
 import { useRouter } from 'expo-router'
 
+import { erroDeRede, mensagemDaApi } from '@/api/apiErrorMessage'
 import { ActivityIndicator, Box, Button, ScreenBase, Text } from '@/components'
 import { ButtonBack } from '@/components/Button/ButtonBack'
 import { useFindFormGroup } from '@/domain/agility/form-group/useCase/useFindFormGroup'
@@ -9,6 +10,9 @@ import { FormEntityType } from '@/domain/agility/form-group-answer/dto/create-fo
 import { useCreateFormGroupAnswer } from '@/domain/agility/form-group-answer/useCase/useCreateFormGroupAnswer'
 import { useFindOneRouting } from '@/domain/agility/routing/useCase/useFindOneRouting'
 import { useStartRouting } from '@/domain/agility/routing/useCase/useStartRouting'
+import { useIsOnline } from '@/services/network/useIsOnline'
+import { runOrQueue, SO_COM_INTERNET, vaiParaAFila } from '@/services/offline/runOrQueue'
+import { useQueueRouteAction } from '@/services/offline/useQueueRouteAction'
 import { useToastService } from '@/services/Toast/useToast'
 import { measure } from '@/theme'
 
@@ -31,11 +35,41 @@ export function PreRotaFormulario({ routeId }: { routeId: string }) {
   const { createFormGroupAnswer } = useCreateFormGroupAnswer()
   const [answers, setAnswers] = useState<Record<string, string | string[]>>({})
   const [submitting, setSubmitting] = useState(false)
+  const queueRouteAction = useQueueRouteAction()
+  const online = useIsOnline()
+  // A hora do toque em iniciar: se a chamada cair por rede (até 60 s depois), é a hora do fato na fila.
+  const toqueInicio = useRef<string | undefined>(undefined)
+
+  // Sem rede (ou o início caiu por rede): o início vai para a fila e a tela volta como em sucesso.
+  const enfileirarInicio = useCallback(async () => {
+    try {
+      await queueRouteAction({ kind: 'ROUTING_START', routingId: routeId, payload: {}, occurredAt: toqueInicio.current })
+    } catch (error) {
+      showToast({ message: mensagemDaApi(error, 'Não foi possível iniciar a rota. Tente novamente.'), type: 'error' })
+      return
+    }
+    router.back()
+  }, [queueRouteAction, routeId, showToast, router])
 
   const { startRouting, isLoading: starting } = useStartRouting({
     onSuccess: () => router.back(),
-    onError: () => showToast({ message: 'Não foi possível iniciar a rota. Tente novamente.', type: 'error' }),
+    onError: (error) => {
+      if (erroDeRede(error)) {
+        void enfileirarInicio()
+        return
+      }
+      showToast({ message: 'Não foi possível iniciar a rota. Tente novamente.', type: 'error' })
+    },
   })
+
+  const iniciar = useCallback(() => {
+    toqueInicio.current = new Date().toISOString()
+    if (vaiParaAFila(routeId)) {
+      void enfileirarInicio()
+      return
+    }
+    startRouting(routeId)
+  }, [enfileirarInicio, startRouting, routeId])
 
   const setAnswer = useCallback((questionId: string, value: string | string[]) => {
     setAnswers((prev) => ({ ...prev, [questionId]: value }))
@@ -46,22 +80,36 @@ export function PreRotaFormulario({ routeId }: { routeId: string }) {
   const enviar = useCallback(async () => {
     if (!formGroup || !canProceed || submitting) return
     setSubmitting(true)
+    const answer = {
+      formGroupId: formGroup.id,
+      respondedAt: new Date().toISOString(),
+      entityType: FormEntityType.ROUTING,
+      entityId: routeId,
+      formAnswers: buildRoutingFormAnswers(formGroup, answers),
+    }
+    let resposta: Awaited<ReturnType<typeof runOrQueue>>
     try {
-      await createFormGroupAnswer({
-        formGroupId: formGroup.id,
-        respondedAt: new Date().toISOString(),
-        entityType: FormEntityType.ROUTING,
-        entityId: routeId,
-        formAnswers: buildRoutingFormAnswers(formGroup, answers),
-      })
+      // Sem rede (ou caiu por rede): a resposta vai para a fila (FORM_ANSWER da rota).
+      resposta = await runOrQueue(
+        () => createFormGroupAnswer(answer),
+        () => queueRouteAction({ kind: 'FORM_ANSWER', routingId: routeId, payload: { ...answer }, occurredAt: answer.respondedAt }),
+        routeId,
+      )
     } catch {
       showToast({ message: 'Erro ao enviar o formulário. Tente novamente.', type: 'error' })
       return
     } finally {
       setSubmitting(false)
     }
-    startRouting(routeId)
-  }, [formGroup, canProceed, submitting, createFormGroupAnswer, routeId, answers, showToast, startRouting])
+    // A resposta na fila: o início vai atrás dela, na mesma fila. Online o back recusaria o início com o
+    // pré-rota ainda pendente. O toque é o mesmo ("Enviar e iniciar rota").
+    if (resposta === 'queued') {
+      toqueInicio.current = answer.respondedAt
+      await enfileirarInicio()
+      return
+    }
+    iniciar()
+  }, [formGroup, canProceed, submitting, createFormGroupAnswer, routeId, answers, showToast, queueRouteAction, enfileirarInicio, iniciar])
 
   const titulo = (
     <Text preset="textTitleScreen" fontWeightPreset="bold" color="colorTextPrimary">
@@ -77,6 +125,19 @@ export function PreRotaFormulario({ routeId }: { routeId: string }) {
     )
   }
 
+  // Pendente, sem rede e o formulário não está no aparelho: não há o que responder, e iniciar sem ele seria recusado.
+  if (pendente && !formGroup && !online) {
+    return (
+      <ScreenBase buttonLeft={<ButtonBack onPress={router.back} />} title={titulo}>
+        <Box paddingTop="y24">
+          <Text preset="text16" color="colorTextPrimary">
+            {SO_COM_INTERNET}
+          </Text>
+        </Box>
+      </ScreenBase>
+    )
+  }
+
   if (!pendente || !formGroup) {
     return (
       <ScreenBase buttonLeft={<ButtonBack onPress={router.back} />} title={titulo}>
@@ -84,7 +145,7 @@ export function PreRotaFormulario({ routeId }: { routeId: string }) {
           <Text preset="text16" color="colorTextPrimary" marginBottom="y16">
             O formulário pré-rota desta rota já foi respondido ou liberado pela central.
           </Text>
-          <Button title="Iniciar rota" onPress={() => startRouting(routeId)} width={measure.x330} disabled={starting} />
+          <Button title="Iniciar rota" onPress={iniciar} width={measure.x330} disabled={starting} />
         </Box>
       </ScreenBase>
     )

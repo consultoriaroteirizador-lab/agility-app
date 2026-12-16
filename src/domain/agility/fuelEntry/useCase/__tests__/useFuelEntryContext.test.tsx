@@ -1,6 +1,6 @@
 import React from 'react';
 
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, onlineManager } from '@tanstack/react-query';
 import TestRenderer, { act } from 'react-test-renderer';
 
 import { useFuelEntryContext } from '../useFuelEntryContext';
@@ -150,4 +150,18 @@ it('422 não cai no espelho: é resposta definitiva do back', async () => {
     await ate(() => hook.isError);
     expect(hook.isError).toBe(true);
     expect(mockLoad).not.toHaveBeenCalled();
+});
+
+describe('com o onlineManager offline (partida a frio sem rede)', () => {
+    afterEach(() => onlineManager.setOnline(true));
+
+    it('sem cache e com espelho: o contexto vem do espelho, a query não fica pausada', async () => {
+        onlineManager.setOnline(false);
+        fuelEntryAPI.getContext.mockRejectedValue(SEM_REDE);
+        mockLoad.mockResolvedValue(CONTEXTO);
+        render();
+        await ate(() => hook.context !== undefined);
+        expect(hook.context).toEqual(CONTEXTO);
+        expect(hook.isError).toBe(false);
+    });
 });

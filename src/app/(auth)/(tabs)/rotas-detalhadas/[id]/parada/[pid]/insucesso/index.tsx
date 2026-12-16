@@ -5,6 +5,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import * as ImagePicker from 'expo-image-picker';
 import { useLocalSearchParams } from 'expo-router';
 
+import { erroDeRede, mensagemDaApi } from '@/api/apiErrorMessage';
 import { Box, Button, Text, TouchableOpacityBox, ActivityIndicator, ScreenBase, Input, ServiceFlowTheme } from '@/components';
 import { ButtonBack } from '@/components/Button/ButtonBack';
 import type { OrderOccurrenceReasonResponse } from '@/domain/agility/order-occurrence-reason/dto';
@@ -14,6 +15,8 @@ import { serviceService } from '@/domain/agility/service/serviceService';
 import { useFindOneService, useFindServicesByRoutingId, useGetServiceDraft, useRegisterOccurrence } from '@/domain/agility/service/useCase';
 import { KEY_SERVICES, moneyChangedKeys, routeStopChangedKeys } from '@/domain/queryKeys';
 import { getCurrentCoords } from '@/services/location/getCurrentCoords';
+import { aguardarNoMaximo, vaiParaAFila } from '@/services/offline/runOrQueue';
+import { useQueueRouteAction } from '@/services/offline/useQueueRouteAction';
 import { loadOccurrenceReasonsMirror } from '@/services/storage/occurrenceReasonsStorage';
 import { clearParadaDraft } from '@/services/storage/paradaDraftStorage';
 import { useToastService } from '@/services/Toast/useToast';
@@ -34,6 +37,7 @@ function FalhaScreenContent() {
   const rotaId = id as string;
   const serviceId = pid as string;
   const { showToast } = useToastService();
+  const queueRouteAction = useQueueRouteAction();
 
   const { service, isLoading: isLoadingService } = useFindOneService(serviceId || '');
 
@@ -102,19 +106,11 @@ function FalhaScreenContent() {
     }
   }, [options, selectedReason, setSelectedReason]);
 
-  const { registerOccurrence, isLoading: isRegisteringOccurrence } = useRegisterOccurrence({
-    onSuccess: async (resp) => {
-      const outcome = resp?.result?.occurrenceOutcome;
-      if (outcome) {
-        showToast({
-          message: occurrenceOutcomeMessage(outcome, !!resp?.result?.awaitingReturn),
-          type: ['FAILED_LIMIT', 'FAILED'].includes(outcome) ? 'error' : 'success',
-        });
-      }
-
-      // `clearDraft` limpa só o rascunho do formulário de insucesso. O rascunho da PARADA
-      // (etapa) também tem de sumir, no aparelho e no servidor: sem isso a próxima
-      // tentativa do pedido reabria na etapa desta (best-effort, nunca trava o fluxo).
+  // Limpa os rascunhos depois do registro (online ou na fila). `clearDraft` limpa só o
+  // rascunho do formulário de insucesso. O rascunho da PARADA (etapa) também tem de sumir,
+  // no aparelho e no servidor: sem isso a próxima tentativa do pedido reabria na etapa
+  // desta (best-effort, nunca trava o fluxo; sem rede o servidor fica para depois).
+  const limparRascunhos = async () => {
       try {
         await clearDraft();
       } catch {
@@ -124,6 +120,19 @@ function FalhaScreenContent() {
         clearLocal: clearParadaDraft,
         clearRemote: (sid) => serviceService.clearDraft(sid),
       });
+  };
+
+  const { registerOccurrenceAsync, isLoading: isRegisteringOccurrence } = useRegisterOccurrence({
+    onSuccess: async (resp) => {
+      const outcome = resp?.result?.occurrenceOutcome;
+      if (outcome) {
+        showToast({
+          message: occurrenceOutcomeMessage(outcome, !!resp?.result?.awaitingReturn),
+          type: ['FAILED_LIMIT', 'FAILED'].includes(outcome) ? 'error' : 'success',
+        });
+      }
+
+      await limparRascunhos();
 
       // Invalidar queries relacionadas — inclui o /map-data, de onde sai a trava
       // do "Cheguei no retorno" (ver `routeStopChangedKeys`). Sem ele, o retorno
@@ -138,8 +147,10 @@ function FalhaScreenContent() {
         void queryClient.invalidateQueries({ queryKey });
       }
 
-      // Aguardar refetch explícito para garantir que os dados sejam atualizados
-      await queryClient.refetchQueries({ queryKey: [KEY_SERVICES, 'routing', rotaId] });
+      // Aguardar refetch explícito para garantir que os dados sejam atualizados — com teto: se a rede cair
+      // logo depois do registro a query pausa e a promessa só voltaria com a rede, travando a navegação.
+      // Sem o refetch a tempo, o efeito abaixo decide de novo quando a lista chegar.
+      await aguardarNoMaximo(queryClient.refetchQueries({ queryKey: [KEY_SERVICES, 'routing', rotaId] }), 3000);
 
       // NÃO navega aqui. `navegarAposFecharNota` foi capturado no closure
       // desta função no RENDER em que a mutation foi disparada — o `await`
@@ -152,6 +163,8 @@ function FalhaScreenContent() {
       setInsucessoRegistrado(true);
     },
     onError: (error) => {
+      // Sem resposta do servidor: `handleSubmit` manda para a fila, sem toast de erro.
+      if (erroDeRede(error)) return;
       setIsSubmitting(false);
       console.error('Erro ao marcar como insucesso:', error);
       showToast({ message: 'Não foi possível marcar o serviço como insucesso. Tente novamente.', type: 'error' });
@@ -241,6 +254,8 @@ function FalhaScreenContent() {
 
   const handleSubmit = async () => {
     if (carimbando) return;
+    // A hora do fato: o toque, antes do GPS (até 5 s) e da chamada que pode cair por timeout.
+    const occurredAt = new Date().toISOString();
     // Só submete um motivo confirmado no catálogo CARREGADO. Cobre o caso
     // offline-nunca-cacheado + draft antigo (enum legado ou motivo desativado):
     // sem catálogo carregado, `options` é vazio e o guard de reset (efeito acima)
@@ -277,10 +292,40 @@ function FalhaScreenContent() {
       Object.assign(payload, localizacao);
     }
 
-    registerOccurrence({
-      id: serviceId,
-      payload,
-    });
+    // Sem rede, ou o registro caiu por rede: vai para a fila com o mesmo corpo (POST /services/:id/occurrence)
+    // e a tela segue como em sucesso. A foto que não subiu vai do aparelho, depois das que já subiram.
+    // Foto que ficou no aparelho sem rede ('offline') também vai pela fila, que a sobe antes de enviar: o registro
+    // online a deixaria para trás (igual à conferência com foto local).
+    const fotoSoNoAparelho = (photos as { __uploadStatus?: string }[]).some((p) => p.__uploadStatus === 'offline');
+    if (!fotoSoNoAparelho && !vaiParaAFila(rotaId)) {
+      try {
+        await registerOccurrenceAsync({ id: serviceId, payload });
+        return;
+      } catch (error) {
+        // Recusa do servidor: o `onError` já avisou e destravou o botão.
+        if (!erroDeRede(error)) return;
+      }
+    }
+    const fotosNoAparelho = (photos as { uri: string; __s3Url?: string; __localUri?: string }[])
+      .filter((p) => !p.__s3Url && !p.uri.startsWith('http'))
+      .map((p) => p.__localUri ?? p.uri);
+    try {
+      await queueRouteAction({
+        kind: 'SERVICE_OCCURRENCE',
+        routingId: rotaId,
+        serviceId,
+        payload: { ...payload },
+        ...(fotosNoAparelho.length > 0 ? { localFiles: [{ field: 'photoProof' as const, uris: fotosNoAparelho }] } : {}),
+        occurredAt,
+      });
+    } catch (error) {
+      setIsSubmitting(false);
+      showToast({ message: mensagemDaApi(error, 'Não foi possível marcar o serviço como insucesso. Tente novamente.'), type: 'error' });
+      return;
+    }
+    // A projeção local já marca a parada como insucesso na lista da rota, de onde sai o destino.
+    await limparRascunhos();
+    setInsucessoRegistrado(true);
   };
 
   if (isLoadingService) {

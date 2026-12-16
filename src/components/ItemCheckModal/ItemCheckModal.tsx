@@ -3,11 +3,13 @@ import { KeyboardAvoidingView, Modal, Platform } from 'react-native';
 
 import type { ImagePickerAsset } from 'expo-image-picker';
 
+import { erroDeRede } from '@/api/apiErrorMessage';
 import { Box, Text, TouchableOpacityBox, Button, Input, ScreenBase } from '@/components';
 import MultiPhotoPicker from '@/components/MultiPhotoPicker/MultiPhotoPicker';
 import type { ServiceLine } from '@/domain/agility/service/dto/response/service-line.response';
 import { uploadMultipleServicePhotos } from '@/domain/agility/service/serviceUploadUtils';
 import { useAppSafeArea } from '@/hooks';
+import { semInternet } from '@/services/offline/runOrQueue';
 import { useToastService } from '@/services/Toast/useToast';
 import { measure } from '@/theme';
 
@@ -93,14 +95,25 @@ export function ItemCheckModal({ visible, item, onClose, onConfirm, loading, con
             return;
         }
         setPhoto(next);
+        // Sem rede a foto fica no aparelho: a URI local vai no check e a fila a sobe antes de enviar.
+        if (semInternet()) {
+            setPhotoUrl(next.uri);
+            setUploading(false);
+            return;
+        }
         setPhotoUrl(undefined);
         setUploading(true);
         try {
             const [url] = await uploadMultipleServicePhotos([next], serviceId);
             if (!url) throw new Error('upload sem URL');
             if (acceptUploadResult(generation, uploadGeneration.current)) setPhotoUrl(url);
-        } catch {
+        } catch (error) {
             if (!acceptUploadResult(generation, uploadGeneration.current)) return;
+            // A rede caiu no envio: igual a sem rede, a foto fica no aparelho.
+            if (erroDeRede(error)) {
+                setPhotoUrl(next.uri);
+                return;
+            }
             // Nada é confirmado: a foto sai da tela e o motorista tenta de novo.
             setPhoto(null);
             showToast({ message: 'Não foi possível enviar a foto. Tente novamente.', type: 'error' });

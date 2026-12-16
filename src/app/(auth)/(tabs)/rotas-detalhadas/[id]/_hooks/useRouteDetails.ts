@@ -7,10 +7,14 @@
  * @module rotas-detalhadas/hooks/useRouteDetails
  */
 
-import { useMemo } from 'react'
+import { useEffect, useMemo } from 'react'
+
+import { useIsRestoring, useQueryClient } from '@tanstack/react-query'
 
 import { useFindOneRouting, usePendingReturns, useRouteNonDelivered } from '@/domain/agility/routing/useCase'
 import { useFindServicesByRoutingId } from '@/domain/agility/service/useCase'
+import { prefetchRouteForOffline } from '@/services/offline/prefetchRouteForOffline'
+import { useOutboxOwner } from '@/services/outbox'
 
 import type { Parada, Rota, RotaStatus } from '../_types/rota.types'
 import {
@@ -164,6 +168,16 @@ export function useRouteDetails(rotaId: string | null | undefined): UseRouteDeta
         refetch,
         isRefetching,
     } = useFindOneRouting(rotaId)
+
+    // Guarda a rota no aparelho para abrir sem rede: ao abrir a tela e quando a rota é iniciada.
+    const queryClient = useQueryClient()
+    const isRestoring = useIsRestoring()
+    const owner = useOutboxOwner()
+    const isInProgress = !!routing?.isInProgress
+    useEffect(() => {
+        if (!rotaId) return
+        void prefetchRouteForOffline(queryClient, rotaId, { owner }).catch(() => undefined)
+    }, [queryClient, rotaId, owner, isInProgress])
 
     // Reserva de polling das duas buscas da tela, com UM intervalo só: duas
     // constantes iguais divergem na primeira vez que alguém mexe numa delas, e a
@@ -370,7 +384,7 @@ export function useRouteDetails(rotaId: string | null | undefined): UseRouteDeta
         contagem,
 
         // Estados de loading
-        loading: isLoadingRouting || isLoadingServices,
+        loading: isLoadingRouting || isLoadingServices || isRestoring,
         error: isError,
         isLoadingRouting,
         isLoadingServices,

@@ -34,7 +34,11 @@ jest.mock('@/services/outbox', () => ({
     getOutboxStore: () => ({ discard: mockDiscard }),
     deleteOutboxFiles: (id: string) => mockDeleteFiles(id),
     requestOutboxDrain: () => mockRequestDrain(),
+    // O descarte de verdade, sobre a store e as fotos falsas abaixo.
+    discardOutboxItem: (id: string) => jest.requireActual('@/services/outbox/discardOutboxItem').discardOutboxItem(id),
 }));
+jest.mock('@/services/outbox/getOutboxStore', () => ({ getOutboxStore: () => ({ discard: mockDiscard }) }));
+jest.mock('@/services/outbox/outboxFiles', () => ({ deleteOutboxFiles: (id: string) => mockDeleteFiles(id) }));
 
 const mockShowToast = jest.fn();
 jest.mock('@/services/Toast/useToast', () => ({ useToastService: () => ({ showToast: mockShowToast }) }));
