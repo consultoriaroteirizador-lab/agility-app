@@ -1,5 +1,3 @@
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-
 import { useIsOnline } from '@/services/network/useIsOnline';
 import { useOutboxItems } from '@/services/outbox/useOutboxSync';
 
@@ -12,7 +10,6 @@ import { Text } from '../Text/Text';
  */
 export function OfflineBanner() {
     const online = useIsOnline();
-    const { top } = useSafeAreaInsets();
     const aguardando = useOutboxItems().filter((item) => item.status !== 'FAILED').length;
 
     if (online && aguardando === 0) return null;
@@ -28,8 +25,8 @@ export function OfflineBanner() {
         <Box
             backgroundColor="yellow40"
             paddingHorizontal="x16"
+            // Sem o inset do topo: as abas já ficam abaixo da barra de status, e somá-lo dobrava a altura da faixa.
             paddingVertical="y8"
-            style={{ paddingTop: top + 8 }}
             alignItems="center"
             accessibilityRole="alert"
         >
