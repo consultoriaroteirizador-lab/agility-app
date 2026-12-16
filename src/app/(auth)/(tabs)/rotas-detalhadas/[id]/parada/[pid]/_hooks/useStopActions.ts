@@ -13,7 +13,7 @@ import {
 } from '@/domain/agility/service/useCase';
 import { routeStopChangedKeys } from '@/domain/queryKeys';
 import { getCurrentCoords } from '@/services/location/getCurrentCoords';
-import { vaiParaAFila } from '@/services/offline/runOrQueue';
+import { AINDA_ENVIANDO, esperarFilaDaRota, semInternet, vaiParaAFila } from '@/services/offline/runOrQueue';
 import { useQueueRouteAction } from '@/services/offline/useQueueRouteAction';
 import { useToastService } from '@/services/Toast/useToast';
 
@@ -255,8 +255,10 @@ export const useStopActions = ({
             // Sem rede (ou a chamada caiu por rede): a chegada vai para a fila com o mesmo corpo do
             // start-attendance e o wizard segue (`true`). O código digitado só vai se a empresa deixa
             // conferir sem rede e ele passa na conferência da forma; o motivo (bypass) segue liberado.
+            const bloqueioDoCodigo = () =>
+                args?.pickupCode && pickupGate ? offlineCodeBlock(pickupGate, args.pickupCode) : null;
             const enfileirarChegada = async (): Promise<boolean> => {
-                const bloqueio = args?.pickupCode && pickupGate ? offlineCodeBlock(pickupGate, args.pickupCode) : null;
+                const bloqueio = bloqueioDoCodigo();
                 if (bloqueio) {
                     setPendingAttendance(false);
                     showToast({ message: bloqueio, type: 'error' });
@@ -279,6 +281,18 @@ export const useStopActions = ({
                 return true;
             };
 
+            // Com rede, a chegada só iria para a fila por causa de uma ação anterior desta rota, e o código digitado não
+            // pode ir para a fila: pede o envio, espera a fila da rota e decide de novo. Vazia, segue online e o servidor
+            // confere o código; ainda com item, avisa. Nunca vai por fora da fila (inverteria a ordem). Sem rede, o
+            // aviso de sempre (em enfileirarChegada).
+            if (vaiParaAFila(routeId) && !semInternet() && bloqueioDoCodigo()) {
+                await esperarFilaDaRota(routeId);
+                if (vaiParaAFila(routeId) && !semInternet()) {
+                    setPendingAttendance(false);
+                    showToast({ message: AINDA_ENVIANDO, type: 'error' });
+                    return false;
+                }
+            }
             if (vaiParaAFila(routeId)) {
                 return await enfileirarChegada();
             }

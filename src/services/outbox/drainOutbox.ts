@@ -133,6 +133,14 @@ async function run(owner: string, store: OutboxStore, isCurrent: () => boolean):
   return result
 }
 
+/**
+ * Espera as drenagens em curso (de qualquer dono) terminarem, inclusive a nova leitura da fila que um pedido feito
+ * durante a drenagem marca. Sem drenagem em curso, resolve na hora. Nunca rejeita.
+ */
+export function drenagensEmCurso(): Promise<void> {
+  return Promise.all([...inFlight.values()].map(e => e.promise.catch(() => undefined))).then(() => undefined)
+}
+
 export interface DrainOptions {
   /** Consultado antes de cada envio; false interrompe a drenagem sem tocar nos itens restantes. */
   isCurrent?: () => boolean

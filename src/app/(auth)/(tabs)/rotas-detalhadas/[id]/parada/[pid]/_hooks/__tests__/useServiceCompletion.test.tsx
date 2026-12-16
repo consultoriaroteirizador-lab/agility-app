@@ -32,6 +32,7 @@ import type { CompletionRequirements, FlowCompletionRequirements } from '@/domai
 import { resolveCompletionRequirements } from '@/domain/agility/company/completionRequirements';
 import { KEY_FINANCE, KEY_WALLET } from '@/domain/queryKeys';
 import { settleRouteAction, trackPendingRouteAction } from '@/services/offline/localProjection';
+import { subscribeOutboxDrainRequests } from '@/services/outbox/outboxEvents';
 
 import { useParada } from '../../_context/ParadaContext';
 import { useServiceCompletion } from '../useServiceCompletion';
@@ -856,6 +857,52 @@ describe('useServiceCompletion — sem internet a conclusão vai para a fila (Ta
         expect(mockEnqueue).not.toHaveBeenCalled();
         expect(ctx.setShowSuccess).not.toHaveBeenCalled();
         expect(mockShowToast).toHaveBeenCalledWith({ message: 'Esta parada exige conexão para conferir o código.', type: 'error' });
+    });
+
+    it('online, código de entrega que só o servidor confere e ação anterior desta rota na fila: pede o envio, a fila esvazia e a conclusão vai online', async () => {
+        trackPendingRouteAction(queryClient, 'fila-1', { kind: 'SERVICE_START', routingId: 'rota-1', serviceId: 'service-0' });
+        const drenagem = jest.fn(() => settleRouteAction(queryClient, 'fila-1'));
+        const parar = subscribeOutboxDrainRequests(drenagem);
+        try {
+            mockCompleteServiceWithDetailsAsync.mockResolvedValue({});
+            const service = { ...SERVICE, confirmationCode: { ...SERVICE.confirmationCode, allowOfflineCheck: false } };
+            const ctx = makeParadaContext({ ...COMPLETO, service, signature: 'services/assinatura.png' });
+            await finalizar(ctx);
+            expect(drenagem).toHaveBeenCalledTimes(1);
+            expect(mockCompleteServiceWithDetailsAsync).toHaveBeenCalledWith(
+                expect.objectContaining({ id: 'service-1', details: expect.objectContaining({ deliveryCode: '57240' }) }),
+            );
+            expect(mockEnqueue).not.toHaveBeenCalled();
+            expect(mockShowToast).not.toHaveBeenCalled();
+            expect(ctx.setShowSuccess).toHaveBeenCalledWith(true);
+        } finally {
+            parar();
+            settleRouteAction(queryClient, 'fila-1');
+        }
+    });
+
+    it('online, código de entrega que só o servidor confere e a fila da rota não esvazia: avisa que ainda está enviando, sem fila e sem API', async () => {
+        trackPendingRouteAction(queryClient, 'fila-1', { kind: 'SERVICE_START', routingId: 'rota-1', serviceId: 'service-0' });
+        const drenagem = jest.fn();
+        const parar = subscribeOutboxDrainRequests(drenagem);
+        try {
+            const service = { ...SERVICE, confirmationCode: { ...SERVICE.confirmationCode, allowOfflineCheck: false } };
+            const ctx = makeParadaContext({ ...COMPLETO, service, signature: 'services/assinatura.png' });
+            await finalizar(ctx);
+            expect(drenagem).toHaveBeenCalledTimes(1);
+            expect(mockCompleteServiceWithDetailsAsync).not.toHaveBeenCalled();
+            expect(mockUploadPhotos).not.toHaveBeenCalled();
+            expect(mockEnqueue).not.toHaveBeenCalled();
+            expect(ctx.setShowSuccess).not.toHaveBeenCalled();
+            expect(mockShowToast).toHaveBeenCalledWith({
+                message: 'Ainda enviando o que você fez antes nesta rota. Tente de novo em instantes.',
+                type: 'error',
+            });
+            expect(ctx.setFinalizing).not.toHaveBeenLastCalledWith(true);
+        } finally {
+            parar();
+            settleRouteAction(queryClient, 'fila-1');
+        }
     });
 
     it('código de entrega dispensado por motivo: offline segue mesmo com a conferência desligada', async () => {

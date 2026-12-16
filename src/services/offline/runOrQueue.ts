@@ -1,6 +1,8 @@
 import { onlineManager } from '@tanstack/react-query'
 
 import { erroDeRede } from '@/api/apiErrorMessage'
+import { drenagensEmCurso } from '@/services/outbox/drainOutbox'
+import { requestOutboxDrain } from '@/services/outbox/outboxEvents'
 
 import { hasPendingRouteActions } from './localProjection'
 
@@ -19,6 +21,25 @@ export function semInternet(): boolean {
  */
 export function vaiParaAFila(routingId?: string | null): boolean {
   return semInternet() || (!!routingId && hasPendingRouteActions(routingId))
+}
+
+/** Com rede, o código desta parada só vale conferido pelo servidor, e a fila da rota ainda não esvaziou. */
+export const AINDA_ENVIANDO = 'Ainda enviando o que você fez antes nesta rota. Tente de novo em instantes.'
+/** Quanto o motorista espera, no máximo, a fila da rota andar antes de ver o aviso acima. */
+export const ESPERA_DA_FILA_MS = 10_000
+
+/**
+ * Com rede, a ação iria para a fila só por causa de uma ação anterior da mesma rota, mas o código digitado só vale
+ * conferido pelo servidor. Pede o envio e espera, no máximo `ms`, a drenagem terminar. Devolve `true` quando a fila
+ * da rota esvaziou (quem chama decide de novo com `vaiParaAFila` e segue online, com o servidor conferindo o
+ * código) e `false` quando ainda há ação dela esperando (o envio parou por rede ou passou do teto). Nunca manda a
+ * ação nova por fora da fila: isso inverteria a ordem.
+ */
+export async function esperarFilaDaRota(routingId: string, ms: number = ESPERA_DA_FILA_MS): Promise<boolean> {
+  if (!hasPendingRouteActions(routingId)) return true
+  requestOutboxDrain()
+  await aguardarNoMaximo(drenagensEmCurso(), ms)
+  return !hasPendingRouteActions(routingId)
 }
 
 export type RunOrQueueResult = 'sent' | 'queued'

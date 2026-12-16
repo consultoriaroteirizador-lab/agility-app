@@ -1,9 +1,12 @@
 import { onlineManager, QueryClient } from '@tanstack/react-query'
 
+import { drainOutbox, registerOutboxHandler } from '@/services/outbox/drainOutbox'
 import { createMemoryOutboxStore } from '@/services/outbox/memoryOutboxStore'
+import { subscribeOutboxDrainRequests } from '@/services/outbox/outboxEvents'
+import type { OutboxItem } from '@/services/outbox/outboxTypes'
 
 import { hasPendingRouteActions, settleRouteAction, trackPendingRouteAction, watchPendingRouteActions } from '../localProjection'
-import { aguardarNoMaximo, avisarSeSemInternet, runOrQueue, SO_COM_INTERNET, uriNoAparelho, vaiParaAFila } from '../runOrQueue'
+import { aguardarNoMaximo, avisarSeSemInternet, esperarFilaDaRota, runOrQueue, SO_COM_INTERNET, uriNoAparelho, vaiParaAFila } from '../runOrQueue'
 
 const ERRO_DE_REDE = { success: false, error: { message: 'Sem conexão', code: 'AU-000' } }
 
@@ -146,5 +149,62 @@ describe('aguardarNoMaximo', () => {
 
   it('falha da promessa não vaza', async () => {
     await expect(aguardarNoMaximo(Promise.reject(new Error('x')), 1000)).resolves.toBeUndefined()
+  })
+})
+
+describe('esperarFilaDaRota (código que só o servidor confere, com rede e ação da rota na fila)', () => {
+  const qc = new QueryClient()
+  let pararDeEscutar: (() => void) | undefined
+  afterEach(() => {
+    pararDeEscutar?.()
+    pararDeEscutar = undefined
+    settleRouteAction(qc, 'a1')
+    qc.clear()
+    jest.useRealTimers()
+  })
+
+  /** A drenagem do dono, como o useOutboxSync faz a cada pedido. */
+  async function filaComUmItem(handler: (item: OutboxItem) => Promise<void>) {
+    const store = createMemoryOutboxStore()
+    await store.enqueue({ id: 'a1', kind: 'SERVICE_START', owner: 't:u', files: [], payload: { routingId: 'r1', serviceId: 's1', payload: {} } })
+    registerOutboxHandler('SERVICE_START', handler)
+    trackPendingRouteAction(qc, 'a1', { kind: 'SERVICE_START', routingId: 'r1', serviceId: 's1' })
+    const drain = jest.fn(() => {
+      drainOutbox('t:u', store).catch(() => undefined)
+    })
+    pararDeEscutar = subscribeOutboxDrainRequests(drain)
+    return drain
+  }
+
+  it('fila da rota vazia: segue na hora, sem pedir envio', async () => {
+    const drain = jest.fn()
+    pararDeEscutar = subscribeOutboxDrainRequests(drain)
+    await expect(esperarFilaDaRota('r1')).resolves.toBe(true)
+    expect(drain).not.toHaveBeenCalled()
+  })
+
+  it('pede o envio e espera: a ação anterior saiu, a fila da rota esvaziou', async () => {
+    const drain = await filaComUmItem(async item => {
+      settleRouteAction(qc, item.id)
+    })
+    await expect(esperarFilaDaRota('r1')).resolves.toBe(true)
+    expect(drain).toHaveBeenCalledTimes(1)
+    expect(hasPendingRouteActions('r1')).toBe(false)
+  })
+
+  it('o envio parou por rede: devolve false sem esperar o teto', async () => {
+    await filaComUmItem(() => Promise.reject(ERRO_DE_REDE))
+    const inicio = Date.now()
+    await expect(esperarFilaDaRota('r1', 5000)).resolves.toBe(false)
+    expect(Date.now() - inicio).toBeLessThan(2000)
+    expect(hasPendingRouteActions('r1')).toBe(true)
+  })
+
+  it('envio que não volta: para de esperar no teto e devolve false', async () => {
+    await filaComUmItem(() => new Promise(() => undefined))
+    jest.useFakeTimers()
+    const espera = esperarFilaDaRota('r1', 10_000)
+    await jest.advanceTimersByTimeAsync(10_000)
+    await expect(espera).resolves.toBe(false)
   })
 })

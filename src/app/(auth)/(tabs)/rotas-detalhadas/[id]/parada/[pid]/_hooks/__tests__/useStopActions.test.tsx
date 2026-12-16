@@ -10,6 +10,7 @@ import TestRenderer, { act } from 'react-test-renderer';
 
 import { KEY_FINANCE, KEY_WALLET } from '@/domain/queryKeys';
 import { settleRouteAction, trackPendingRouteAction } from '@/services/offline/localProjection';
+import { subscribeOutboxDrainRequests } from '@/services/outbox/outboxEvents';
 
 import { useStopActions, type StartAttendanceArgs } from '../useStopActions';
 
@@ -318,6 +319,51 @@ describe('useStopActions — sem internet a ação vai para a fila (Task 11)', (
             expect(onSuccess).toHaveBeenCalled();
             act(() => tree.unmount());
         } finally {
+            settleRouteAction(queryClient, 'fila-1');
+        }
+    });
+
+    it('online, código que só o servidor confere e ação anterior desta rota na fila: pede o envio, a fila esvazia e a chegada vai online', async () => {
+        trackPendingRouteAction(queryClient, 'fila-1', { kind: 'SERVICE_COMPLETION', routingId: 'rota-1', serviceId: 'service-0' });
+        mockStartAttendanceAsync.mockResolvedValue({});
+        const drenagem = jest.fn(() => settleRouteAction(queryClient, 'fila-1'));
+        const parar = subscribeOutboxDrainRequests(drenagem);
+        try {
+            const { tree, onSuccess, actions } = montarAcoes(queryClient, { required: true, allowBypass: true, allowOfflineCheck: false });
+            const ok = await chegar(actions, { pickupCode: '57240' });
+            expect(drenagem).toHaveBeenCalledTimes(1);
+            expect(ok).toBe(true);
+            expect(mockStartAttendanceAsync).toHaveBeenCalledWith(expect.objectContaining({ id: 'service-1', pickupCode: '57240' }));
+            expect(mockEnqueue).not.toHaveBeenCalled();
+            expect(mockShowToast).not.toHaveBeenCalled();
+            expect(onSuccess).not.toHaveBeenCalled();
+            act(() => tree.unmount());
+        } finally {
+            parar();
+            settleRouteAction(queryClient, 'fila-1');
+        }
+    });
+
+    it('online, código que só o servidor confere e a fila da rota não esvazia: avisa que ainda está enviando, sem fila e sem API', async () => {
+        trackPendingRouteAction(queryClient, 'fila-1', { kind: 'SERVICE_COMPLETION', routingId: 'rota-1', serviceId: 'service-0' });
+        const drenagem = jest.fn();
+        const parar = subscribeOutboxDrainRequests(drenagem);
+        try {
+            const { tree, onSuccess, actions } = montarAcoes(queryClient, { required: true, allowBypass: true, allowOfflineCheck: false });
+            const ok = await chegar(actions, { pickupCode: '57240' });
+            expect(drenagem).toHaveBeenCalledTimes(1);
+            expect(ok).toBe(false);
+            expect(mockStartAttendanceAsync).not.toHaveBeenCalled();
+            expect(mockEnqueue).not.toHaveBeenCalled();
+            expect(onSuccess).not.toHaveBeenCalled();
+            expect(mockShowToast).toHaveBeenCalledWith({
+                message: 'Ainda enviando o que você fez antes nesta rota. Tente de novo em instantes.',
+                type: 'error',
+            });
+            expect(actions().isStartingAttendance).toBe(false);
+            act(() => tree.unmount());
+        } finally {
+            parar();
             settleRouteAction(queryClient, 'fila-1');
         }
     });

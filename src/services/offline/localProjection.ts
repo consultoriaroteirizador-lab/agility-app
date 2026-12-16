@@ -89,7 +89,13 @@ function serviceFlags(status: string): Flags {
 }
 
 function routingFlags(status: string): Flags {
+  // Todos os de status, inclusive os de antes da atribuição: a rota ainda em oferta no cache (BROADCASTING) que
+  // recebe o início projetado não pode ficar com `isBroadcasting` ligado. `isCancelled` fica como veio.
   return {
+    isDraft: status === 'DRAFT',
+    isOptimized: status === 'OPTIMIZED',
+    isPendingAssignment: status === 'PENDING_ASSIGNMENT',
+    isBroadcasting: status === 'BROADCASTING',
     isAssigned: status === 'ASSIGNED',
     isInProgress: status === 'IN_PROGRESS',
     isCompleted: status === 'COMPLETED',
@@ -177,7 +183,6 @@ function withResult(data: unknown, project: (result: unknown) => unknown): unkno
   const result = project(envelope.result)
   return result === envelope.result ? data : { ...envelope, result }
 }
-
 
 const isId = (part: unknown): part is string => typeof part === 'string' && !NOT_AN_ID.has(part)
 

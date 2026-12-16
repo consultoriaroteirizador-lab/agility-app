@@ -39,7 +39,15 @@ const svcFlags = (status: string) => ({
   isCompleted: status === 'COMPLETED',
   isFailed: status === 'FAILED',
 })
-const rtFlags = (status: string) => ({ isAssigned: status === 'ASSIGNED', isInProgress: status === 'IN_PROGRESS', isCompleted: status === 'COMPLETED' })
+const rtFlags = (status: string) => ({
+  isDraft: status === 'DRAFT',
+  isOptimized: status === 'OPTIMIZED',
+  isPendingAssignment: status === 'PENDING_ASSIGNMENT',
+  isBroadcasting: status === 'BROADCASTING',
+  isAssigned: status === 'ASSIGNED',
+  isInProgress: status === 'IN_PROGRESS',
+  isCompleted: status === 'COMPLETED',
+})
 const one = (qc: QueryClient, key: unknown[]) => (qc.getQueryData(key) as { result: Entity }).result
 const list = (qc: QueryClient, key: unknown[]) => (qc.getQueryData(key) as { result: Entity[] }).result
 const mapData = (qc: QueryClient) => (qc.getQueryData(['routings', 'map-data', 'r1']) as { result: Entity & { services: Entity[] } }).result
@@ -129,6 +137,14 @@ describe('applyLocalAction: a projeção de cada tipo', () => {
     qc.setQueryData(['services', 's1'], { result: { id: 's1', status: 'CANCELED', ...svcFlags('CANCELED'), isCanceled: true } })
     applyLocalAction(qc, { kind: 'SERVICE_COMPLETION', routingId: 'r1', serviceId: 's1' })
     expect(one(qc, ['services', 's1'])).toEqual({ id: 's1', status: 'CANCELED', ...svcFlags('CANCELED'), isCanceled: true, __pendingSync: true })
+  })
+
+  it('rota ainda em oferta no cache (BROADCASTING) e início projetado: nenhum booleano de antes fica ligado', () => {
+    qc.setQueryData(['routings', 'r1'], { result: { id: 'r1', status: 'BROADCASTING', ...rtFlags('BROADCASTING'), isCancelled: false } })
+    applyLocalAction(qc, { kind: 'ROUTING_START', routingId: 'r1' })
+    const rota = one(qc, ['routings', 'r1'])
+    expect(rota).toEqual({ id: 'r1', status: 'IN_PROGRESS', ...rtFlags('IN_PROGRESS'), isCancelled: false, __pendingSync: true })
+    expect((rota as Record<string, unknown>).isBroadcasting).toBe(false)
   })
 
   it('reaplicar a mesma ação não troca a referência (sem laço com o observador)', () => {

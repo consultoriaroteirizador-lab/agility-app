@@ -11,7 +11,7 @@ import { useCompleteServiceWithDetails } from '@/domain/agility/service/useCase'
 import { moneyChangedKeys, routeStopChangedKeys } from '@/domain/queryKeys';
 import { getCurrentCoords } from '@/services/location/getCurrentCoords';
 import type { RouteActionFileField } from '@/services/offline/routeActions';
-import { vaiParaAFila } from '@/services/offline/runOrQueue';
+import { AINDA_ENVIANDO, esperarFilaDaRota, semInternet, vaiParaAFila } from '@/services/offline/runOrQueue';
 import { useQueueRouteAction } from '@/services/offline/useQueueRouteAction';
 import { useToastService } from '@/services/Toast/useToast';
 import { parseBRLToCents } from '@/utils/parseCurrency';
@@ -196,9 +196,26 @@ export function useServiceCompletion(serviceType: ServiceFlowType) {
             const bloqueioDoCodigo = () =>
                 deliveryCode?.trim() ? offlineCodeBlock(deliveryGate, deliveryCode) : null;
             // Sem rede, ou com ação anterior desta rota ainda na fila: a conclusão vai atrás dela, pela fila.
-            const diretoParaAFila = vaiParaAFila(rotaId);
+            let diretoParaAFila = vaiParaAFila(rotaId);
+            // Com rede, a conclusão só iria para a fila por causa de uma ação anterior desta rota, e o código digitado
+            // não pode ir para a fila: pede o envio, espera a fila da rota e decide de novo. Vazia, segue online e o
+            // servidor confere o código; ainda com item, avisa. Nunca vai por fora da fila (inverteria a ordem).
+            if (rotaId && diretoParaAFila && !semInternet() && bloqueioDoCodigo()) {
+                setFinalizing(true);
+                await esperarFilaDaRota(rotaId);
+                if (!isMountedRef.current) return;
+                diretoParaAFila = vaiParaAFila(rotaId);
+                if (diretoParaAFila && !semInternet()) {
+                    showToast({ message: AINDA_ENVIANDO, type: 'error' });
+                    setFinalizing(false);
+                    finalizingRef.current = false;
+                    return;
+                }
+            }
             if (diretoParaAFila && bloqueioDoCodigo()) {
                 showToast({ message: bloqueioDoCodigo()!, type: 'error' });
+                // A rede pode ter caído durante a espera pela fila, que já mostrava o carregando.
+                setFinalizing(false);
                 finalizingRef.current = false;
                 return;
             }
