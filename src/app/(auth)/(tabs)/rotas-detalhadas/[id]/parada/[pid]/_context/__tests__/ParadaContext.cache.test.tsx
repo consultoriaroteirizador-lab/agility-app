@@ -125,4 +125,17 @@ describe('ParadaContext: linhas e formulários pelo cache', () => {
         expect(ctx.linesState.lines.map((l) => l.id)).toEqual(['l1']);
         expect(ctx.formGroups.map((g) => g.id)).toEqual(['fg1']);
     });
+
+    it('sem rede, as linhas e os formulários do cache continuam em sucesso (o persister só grava sucesso)', async () => {
+        client.setQueryData(['serviceLines', 's1', 'items'], { success: true, result: [linha] });
+        client.setQueryData(['form-groups', 'fg1'], { success: true, result: grupo });
+        mockGetLines.mockRejectedValue(semRede);
+        mockFindOne.mockRejectedValue(semRede);
+
+        await montar();
+
+        const cache = client.getQueryCache();
+        expect(cache.find({ queryKey: ['serviceLines', 's1', 'items'] })?.state.status).toBe('success');
+        expect(cache.find({ queryKey: ['form-groups', 'fg1'] })?.state.status).toBe('success');
+    });
 });

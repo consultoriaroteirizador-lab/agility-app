@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 
 import { KEY_FORM_GROUPS } from '@/domain/queryKeys'
+import { tentarDeNovoSeCaiuARede } from '@/services/network/queryRetry'
 
 import type { FormGroupResponse } from '../dto/form-group.response'
 import { formGroupService } from '../formGroupService'
@@ -19,7 +20,7 @@ export function useFindFormGroups(ids: string[] | null | undefined) {
       return results
     },
     enabled: !!ids && ids.length > 0,
-    retry: false,
+    retry: tentarDeNovoSeCaiuARede,
   })
 
   return {

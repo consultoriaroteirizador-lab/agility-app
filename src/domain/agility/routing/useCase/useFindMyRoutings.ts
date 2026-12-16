@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 
 import { KEY_ROUTINGS } from '@/domain/queryKeys'
+import { tentarDeNovoSeCaiuARede } from '@/services/network/queryRetry'
 
 import type { ListRoutingsRequest } from '../dto'
 import { routingService } from '../routingService'
@@ -30,7 +31,7 @@ export function useFindMyRoutings(params?: ListRoutingsRequest) {
                 throw err;
             }
         },
-        retry: false,
+        retry: tentarDeNovoSeCaiuARede,
     })
 
     const routings = Array.isArray(data?.result) ? (data?.result ?? []) : [];

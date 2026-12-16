@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 
 import { KEY_ROUTINGS } from '@/domain/queryKeys'
+import { tentarDeNovoSeCaiuARede } from '@/services/network/queryRetry'
 import type { Id } from '@/types/base'
 
 import { routingService } from '../routingService'
@@ -21,7 +22,7 @@ export function usePendingReturns(
         queryKey: [KEY_ROUTINGS, 'pending-returns', routingId],
         queryFn: () => routingService.findPendingReturns(routingId),
         enabled: !!routingId && enabled,
-        retry: false,
+        retry: tentarDeNovoSeCaiuARede,
         // Reserva de polling — mesmo contrato do `useFindServicesByRoutingId`.
         // Só a TELA DA ROTA liga: ela fica aberta enquanto o motorista dirige, e
         // é lá que o cancelamento precisa aparecer sem ele mexer em nada. A

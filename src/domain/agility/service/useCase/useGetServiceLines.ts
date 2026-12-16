@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 
+import { tentarDeNovoSeCaiuARede } from '@/services/network/queryRetry'
 import type { Id } from '@/types/base'
 
 import type { ServiceType } from '../dto/types'
@@ -12,7 +13,7 @@ export function useGetServiceLines(serviceId: Id | undefined, serviceType: Servi
         queryKey: ['serviceLines', serviceId, lineRoute(serviceType)],
         queryFn: () => serviceService.getLines(serviceId!, serviceType),
         enabled: !!serviceId,
-        retry: false,
+        retry: tentarDeNovoSeCaiuARede,
     })
 
     return {

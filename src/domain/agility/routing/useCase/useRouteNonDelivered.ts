@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 
 import { KEY_ROUTINGS } from '@/domain/queryKeys'
+import { tentarDeNovoSeCaiuARede } from '@/services/network/queryRetry'
 import type { Id } from '@/types/base'
 
 import { routingService } from '../routingService'
@@ -20,7 +21,7 @@ export function useRouteNonDelivered(
         queryKey: [KEY_ROUTINGS, 'non-delivered', routingId],
         queryFn: () => routingService.findNonDelivered(routingId!),
         enabled: (options?.enabled ?? true) && !!routingId,
-        retry: false,
+        retry: tentarDeNovoSeCaiuARede,
         staleTime: 0,
     })
 
