@@ -70,7 +70,9 @@ function useDriverAvailability() {
 }
 
 function useRoutesList() {
-    const { routings, isLoading: isLoadingQuery, isError, refetch } = useFindMyRoutings();
+    const { routings, response, isLoading: isLoadingQuery, isError: falhouABusca, refetch } = useFindMyRoutings();
+    // Uma atualização que falha não apaga a lista que já está na tela (ex.: a rede caiu com a busca no ar).
+    const isError = falhouABusca && !response;
     // Restaurando o cache do disco a query fica parada (sem busca, sem dado): sem isto a tela mostra "sem rotas".
     const isRestoring = useIsRestoring();
     const isLoading = isLoadingQuery || isRestoring;

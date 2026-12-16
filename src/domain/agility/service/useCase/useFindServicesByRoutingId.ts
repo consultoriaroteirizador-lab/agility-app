@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query'
 
 import { orderOccurrenceReasonService } from '@/domain/agility/order-occurrence-reason/orderOccurrenceReasonService'
 import { KEY_SERVICES } from '@/domain/queryKeys'
+import { tentarDeNovoSeCaiuARede } from '@/services/network/queryRetry'
 import { saveOccurrenceReasonsMirror } from '@/services/storage/occurrenceReasonsStorage'
 import { clearStaleParadaDrafts } from '@/services/storage/paradaDraftStorage'
 
@@ -17,7 +18,7 @@ export function useFindServicesByRoutingId(
         queryKey: [KEY_SERVICES, 'routing', routingId],
         queryFn: () => serviceService.findByRoutingId(routingId!),
         enabled: !!routingId,
-        retry: false,
+        retry: tentarDeNovoSeCaiuARede,
         // Fallback de polling enquanto a rota está em execução — cobre eventual
         // queda do socket /monitoring, garantindo que a re-projeção de ETA por
         // atraso chegue à tela mesmo sem push.

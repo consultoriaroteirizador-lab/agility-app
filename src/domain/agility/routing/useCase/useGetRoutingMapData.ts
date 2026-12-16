@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 
 import { KEY_ROUTINGS } from '@/domain/queryKeys'
+import { tentarDeNovoSeCaiuARede } from '@/services/network/queryRetry'
 import type { Id } from '@/types/base'
 
 import { routingService } from '../routingService'
@@ -18,7 +19,7 @@ export function useGetRoutingMapData(routingId: Id, options?: { alwaysFresh?: bo
         queryKey: [KEY_ROUTINGS, 'map-data', routingId],
         queryFn: () => routingService.getMapData(routingId),
         enabled: !!routingId,
-        retry: false,
+        retry: tentarDeNovoSeCaiuARede,
         ...(options?.alwaysFresh ? { staleTime: 0, refetchOnMount: 'always' as const } : {}),
     })
 

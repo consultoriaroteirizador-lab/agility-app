@@ -8,6 +8,7 @@ import { routingService } from '@/domain/agility/routing/routingService'
 import { lineRoute } from '@/domain/agility/service/serviceLines'
 import { serviceService } from '@/domain/agility/service/serviceService'
 import { KEY_DRIVER, KEY_FORM_GROUPS, KEY_OCCURRENCE_REASONS, KEY_ROUTINGS, KEY_SERVICES } from '@/domain/queryKeys'
+import { tentarDeNovoSeCaiuARede } from '@/services/network/queryRetry'
 import { saveFuelContextMirror } from '@/services/storage/fuelContextStorage'
 import { saveOccurrenceReasonsMirror } from '@/services/storage/occurrenceReasonsStorage'
 
@@ -55,7 +56,7 @@ export async function prefetchRouteForOffline(
   if (!onlineManager.isOnline()) return
 
   const fetch = <T,>(queryKey: readonly unknown[], queryFn: () => Promise<T>) =>
-    qc.fetchQuery({ queryKey, queryFn, staleTime: FRESH_MS, gcTime: PERSIST_MAX_AGE_MS, retry: false })
+    qc.fetchQuery({ queryKey, queryFn, staleTime: FRESH_MS, gcTime: PERSIST_MAX_AGE_MS, retry: tentarDeNovoSeCaiuARede })
 
   const reasons = (context: 'LAST_MILE' | 'TRANSFER') => async () => {
     const res = await orderOccurrenceReasonService.findAllActive(context)

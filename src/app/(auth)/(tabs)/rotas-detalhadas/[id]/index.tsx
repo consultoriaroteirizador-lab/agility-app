@@ -386,7 +386,6 @@ function RotaDetalhadaContent() {
   const {
     rotaId,
     loading,
-    error,
     routing,
     paradas,
     proximaParada,
@@ -413,7 +412,9 @@ function RotaDetalhadaContent() {
   }, [proximaParada?.tipo, paradas])
 
   if (loading) return <LoadingState />
-  if (error || !routing) return <ErrorState onBack={() => { }} />
+  // Só "não encontrada" sem rota em mãos: uma atualização que falha (ex.: a rede caiu com a busca no ar)
+  // não esconde a rota que já está no cache.
+  if (!routing) return <ErrorState onBack={() => { }} />
 
   if (routing.legType === 'TRANSFER') {
     // Pós-handoff: o RETURN foi materializado (returnServiceId) e o trecho segue

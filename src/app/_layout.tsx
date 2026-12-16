@@ -21,6 +21,7 @@ import { goChanceTemporaryPasswordScreen, goHomeScreen, goLoginScreen, goRegiste
 import { NotificationProvider, useAuthCredentialsService } from '@/services';
 import { AuthCredentialsProvider } from '@/services/authCredentials/Providers/AuthCredentialsProvider';
 import { setupOnlineManager } from '@/services/network/onlineManagerSetup';
+import { tentarDeNovoSeCaiuARede } from '@/services/network/queryRetry';
 import { PersistedQueryGate } from '@/services/offline/PersistedQueryGate';
 import { usePersistedCacheLifecycle } from '@/services/offline/usePersistedCacheLifecycle';
 import { useOutboxOwner } from '@/services/outbox';
@@ -165,7 +166,8 @@ export function AppProviders({ children }: AppProvidersProps) {
   const [queryClient] = useState(() => new QueryClient({
     defaultOptions: {
       queries: {
-        retry: false,
+        // Busca que cai por rede tenta de novo: sem rede ela pausa com o dado na tela em vez de virar erro.
+        retry: tentarDeNovoSeCaiuARede,
         staleTime: 1000 * 60 * 5,
         refetchOnWindowFocus: false,
       },
