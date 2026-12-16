@@ -9,8 +9,10 @@ import {
   useRef,
 } from 'react';
 
+import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import * as ImagePicker from 'expo-image-picker';
 
+import { erroDeRede, erroTransitorio } from '@/api/apiErrorMessage';
 import { ServiceFlowTheme } from '@/components';
 import type { AddressResponse } from '@/domain/agility/address/dto';
 import { useFindOneAddress } from '@/domain/agility/address/useCase';
@@ -24,7 +26,7 @@ import { useCreateFormGroupAnswer } from '@/domain/agility/form-group-answer/use
 import type { ServiceDraftData, ServiceResponse } from '@/domain/agility/service/dto';
 import type { ServiceLine } from '@/domain/agility/service/dto/response/service-line.response';
 import { PaymentMethodType, ServiceStatus, ServiceType } from '@/domain/agility/service/dto/types';
-import { hasPickupLines, serviceLines } from '@/domain/agility/service/serviceLines';
+import { hasPickupLines, lineRoute, serviceLines } from '@/domain/agility/service/serviceLines';
 import { serviceService } from '@/domain/agility/service/serviceService';
 import { uploadMultipleServicePhotos, uploadBase64Signature } from '@/domain/agility/service/serviceUploadUtils';
 import {
@@ -34,6 +36,7 @@ import {
   useGetServiceDraft,
   useSaveServiceDraft,
 } from '@/domain/agility/service/useCase';
+import { KEY_FORM_GROUPS } from '@/domain/queryKeys';
 import {
   clearParadaDraft,
   loadParadaDraft,
@@ -279,7 +282,26 @@ interface ParadaProviderProps {
   rotaId: string;
 }
 
+/**
+ * Busca pelo cache do React Query sem nunca travar: `networkMode: 'always'` faz o `fetchQuery` tentar a
+ * request mesmo com o `onlineManager` offline (por padrão ele pausaria e a promessa nunca resolveria).
+ * Dado fresco (dentro do `staleTime` do client) volta do cache sem request. Se a request falha por rede,
+ * usa o que já está no cache; sem cache, repassa o erro como sempre foi.
+ */
+async function fetchComCache<T>(client: QueryClient, queryKey: readonly unknown[], queryFn: () => Promise<T>): Promise<T> {
+  try {
+    return await client.fetchQuery({ queryKey, queryFn, networkMode: 'always', retry: false });
+  } catch (error) {
+    if (erroDeRede(error) || erroTransitorio(error)) {
+      const emCache = client.getQueryData<T>(queryKey);
+      if (emCache !== undefined) return emCache;
+    }
+    throw error;
+  }
+}
+
 export function ParadaProvider({ children, serviceId, rotaId }: ParadaProviderProps) {
+  const queryClient = useQueryClient();
   // Buscar dados do serviço
   const { service, isLoading, isError, isRefetching: isServiceRefetching } = useFindOneService(serviceId);
 
@@ -608,7 +630,12 @@ export function ParadaProvider({ children, serviceId, rotaId }: ParadaProviderPr
     setLinesState(prev => ({ ...prev, loading: true }));
 
     try {
-      const response = await serviceService.getLines(serviceId, service.serviceType);
+      // Mesma chave de `useGetServiceLines`: o cache é um só (e é o que o app lê sem rede).
+      const response = await fetchComCache(
+        queryClient,
+        ['serviceLines', serviceId, lineRoute(service.serviceType)],
+        () => serviceService.getLines(serviceId, service.serviceType),
+      );
       if (response.success && response.result) {
         confirmedLinesRef.current = new Map(response.result.map((l) => [l.id, l]));
         setLinesState(linesStateOf(response.result));
@@ -628,7 +655,7 @@ export function ParadaProvider({ children, serviceId, rotaId }: ParadaProviderPr
         }
       }, 4000);
     }
-  }, [serviceId, service, linhasDoServico]);
+  }, [serviceId, service, linhasDoServico, queryClient]);
 
   const checkLine = useCallback(async (lineId: string, data: LineCheckData): Promise<boolean> => {
     if (!serviceId) return false;
@@ -719,7 +746,7 @@ export function ParadaProvider({ children, serviceId, rotaId }: ParadaProviderPr
     try {
       const groups: FormGroupResponse[] = [];
       for (const id of ids) {
-        const response = await formGroupService.findOne(id);
+        const response = await fetchComCache(queryClient, [KEY_FORM_GROUPS, id], () => formGroupService.findOne(id));
         if (response.result) {
           groups.push(response.result);
         }
@@ -729,7 +756,7 @@ export function ParadaProvider({ children, serviceId, rotaId }: ParadaProviderPr
       console.error('Error fetching form groups:', error);
       setFormState(prev => ({ ...prev, loading: false }));
     }
-  }, [service?.formGroupIds]);
+  }, [service?.formGroupIds, queryClient]);
 
   // Atualizar resposta de uma pergunta
   const setFormAnswer = useCallback((questionId: string, value: string | string[]) => {
