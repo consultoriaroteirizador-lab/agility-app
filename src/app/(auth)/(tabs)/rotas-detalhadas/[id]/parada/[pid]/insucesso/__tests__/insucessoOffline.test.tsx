@@ -146,6 +146,7 @@ const ESPERADO = {
         accuracy: 12,
     },
     localFiles: [{ field: 'photoProof', uris: ['file://local.jpg'] }],
+    occurredAt: expect.any(String),
 };
 
 it('offline: enfileira SERVICE_OCCURRENCE (com a foto do aparelho), limpa o rascunho e navega como em sucesso', async () => {
@@ -193,6 +194,19 @@ it('online com ação anterior desta rota na fila: o insucesso vai para a fila a
     } finally {
         settleRouteAction(queryClient, 'fila-1');
     }
+});
+
+it('o registro cai por rede depois do timeout: a hora do fato é a do toque em "Registrar insucesso"', async () => {
+    jest.useFakeTimers({ now: new Date('2026-12-16T12:00:00.000Z'), doNotFake: ['setTimeout', 'setImmediate', 'nextTick', 'queueMicrotask', 'setInterval'] });
+    mockRegisterAsync.mockImplementation(async () => {
+        jest.setSystemTime(new Date('2026-12-16T12:01:00.000Z'));
+        mockOccurrenceOptions.onError?.(ERRO_DE_REDE);
+        throw ERRO_DE_REDE;
+    });
+    const tree = await render();
+    await registrar();
+    expect(mockQueue).toHaveBeenCalledWith({ ...ESPERADO, occurredAt: '2026-12-16T12:00:00.000Z' });
+    act(() => tree.unmount());
 });
 
 it('online, recusa do servidor: não enfileira e mostra o erro de hoje', async () => {

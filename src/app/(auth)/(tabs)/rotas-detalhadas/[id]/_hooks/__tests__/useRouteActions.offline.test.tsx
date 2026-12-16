@@ -66,7 +66,7 @@ describe('useRouteActions sem rede (Task 11)', () => {
         });
 
         expect(mockStartRouting).not.toHaveBeenCalled();
-        expect(mockEnqueue).toHaveBeenCalledWith(client, { kind: 'ROUTING_START', routingId: 'rota-1', payload: {} }, 'tenant-1:driver-1');
+        expect(mockEnqueue).toHaveBeenCalledWith(client, { kind: 'ROUTING_START', routingId: 'rota-1', payload: {}, occurredAt: expect.any(String) }, 'tenant-1:driver-1');
         expect(onRouteStarted).toHaveBeenCalled();
     });
 
@@ -89,7 +89,7 @@ describe('useRouteActions sem rede (Task 11)', () => {
         });
 
         expect(mockCompleteRouting).not.toHaveBeenCalled();
-        expect(mockEnqueue).toHaveBeenCalledWith(client, { kind: 'ROUTING_COMPLETE', routingId: 'rota-1', payload: {} }, 'tenant-1:driver-1');
+        expect(mockEnqueue).toHaveBeenCalledWith(client, { kind: 'ROUTING_COMPLETE', routingId: 'rota-1', payload: {}, occurredAt: expect.any(String) }, 'tenant-1:driver-1');
         expect(acoes.popupConcluirRota).toBe(false);
         expect(onRouteCompleted).toHaveBeenCalled();
     });
@@ -101,7 +101,7 @@ describe('useRouteActions sem rede (Task 11)', () => {
                 acoes.completeRoute();
             });
             expect(mockCompleteRouting).not.toHaveBeenCalled();
-            expect(mockEnqueue).toHaveBeenCalledWith(client, { kind: 'ROUTING_COMPLETE', routingId: 'rota-1', payload: {} }, 'tenant-1:driver-1');
+            expect(mockEnqueue).toHaveBeenCalledWith(client, { kind: 'ROUTING_COMPLETE', routingId: 'rota-1', payload: {}, occurredAt: expect.any(String) }, 'tenant-1:driver-1');
             expect(onRouteCompleted).toHaveBeenCalled();
         } finally {
             settleRouteAction(client, 'fila-1');
@@ -131,6 +131,27 @@ describe('useRouteActions sem rede (Task 11)', () => {
             expect(mockEnqueue).not.toHaveBeenCalled();
         } finally {
             settleRouteAction(client, 'fila-1');
+        }
+    });
+
+    it('online, concluir cai por rede depois do timeout: a hora do fato é a do toque, não a de enfileirar', async () => {
+        jest.useFakeTimers({ now: new Date('2026-12-16T12:00:00.000Z') });
+        try {
+            mockCompleteRouting.mockImplementation(() => undefined);
+            await act(async () => {
+                acoes.completeRoute();
+            });
+            jest.setSystemTime(new Date('2026-12-16T12:01:00.000Z'));
+            await act(async () => {
+                mockCompleteOpts.onError?.(ERRO_DE_REDE);
+            });
+            expect(mockEnqueue).toHaveBeenCalledWith(
+                client,
+                expect.objectContaining({ kind: 'ROUTING_COMPLETE', occurredAt: '2026-12-16T12:00:00.000Z' }),
+                'tenant-1:driver-1',
+            );
+        } finally {
+            jest.useRealTimers();
         }
     });
 

@@ -674,6 +674,8 @@ export function ParadaProvider({ children, serviceId, rotaId }: ParadaProviderPr
     // marcação fica como em sucesso (o mesmo remendo do cache). A foto ainda no aparelho sempre vai pela fila,
     // que a sobe antes de enviar: o PATCH online não sabe o que fazer com um arquivo local.
     const fotoNoAparelho = uriNoAparelho(data.photoProof) ? data.photoProof : undefined;
+    // A hora do fato: o toque, não a de enfileirar (a chamada online pode cair por timeout).
+    const occurredAt = new Date().toISOString();
     const enfileirar = () => {
       const { photoProof, ...semFoto } = data;
       return queueRouteAction({
@@ -682,6 +684,7 @@ export function ParadaProvider({ children, serviceId, rotaId }: ParadaProviderPr
         serviceId,
         payload: { ...(fotoNoAparelho ? semFoto : { ...semFoto, ...(photoProof ? { photoProof } : {}) }), lineId, family: lineRoute(serviceType) },
         ...(fotoNoAparelho ? { localFiles: [{ field: 'photoProof' as const, uris: [fotoNoAparelho] }] } : {}),
+        occurredAt,
       });
     };
 
@@ -831,7 +834,7 @@ export function ParadaProvider({ children, serviceId, rotaId }: ParadaProviderPr
         // Sem rede (ou caiu por rede): a resposta vai para a fila com o mesmo corpo e o wizard segue.
         await runOrQueue(
           () => createFormGroupAnswerMutation.createFormGroupAnswer(answer),
-          () => queueRouteAction({ kind: 'FORM_ANSWER', routingId: rotaId, serviceId: service.id, payload: { ...answer } }),
+          () => queueRouteAction({ kind: 'FORM_ANSWER', routingId: rotaId, serviceId: service.id, payload: { ...answer }, occurredAt: answer.respondedAt }),
           rotaId,
         );
       }

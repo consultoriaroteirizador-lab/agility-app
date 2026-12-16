@@ -66,7 +66,7 @@ describe('useConcluirRotaPelaParada (Task 11)', () => {
         });
 
         expect(mockCompleteRouting).not.toHaveBeenCalled();
-        expect(mockEnqueue).toHaveBeenCalledWith(client, { kind: 'ROUTING_COMPLETE', routingId: 'rota-1', payload: {} }, 'tenant-1:driver-1');
+        expect(mockEnqueue).toHaveBeenCalledWith(client, { kind: 'ROUTING_COMPLETE', routingId: 'rota-1', payload: {}, occurredAt: expect.any(String) }, 'tenant-1:driver-1');
         expect(onConcluida).toHaveBeenCalled();
         expect(mockReplace).toHaveBeenCalledWith('/(auth)/(tabs)');
     });
@@ -78,7 +78,7 @@ describe('useConcluirRotaPelaParada (Task 11)', () => {
                 hook.concluirRota();
             });
             expect(mockCompleteRouting).not.toHaveBeenCalled();
-            expect(mockEnqueue).toHaveBeenCalledWith(client, { kind: 'ROUTING_COMPLETE', routingId: 'rota-1', payload: {} }, 'tenant-1:driver-1');
+            expect(mockEnqueue).toHaveBeenCalledWith(client, { kind: 'ROUTING_COMPLETE', routingId: 'rota-1', payload: {}, occurredAt: expect.any(String) }, 'tenant-1:driver-1');
             expect(mockReplace).toHaveBeenCalledWith('/(auth)/(tabs)');
         } finally {
             settleRouteAction(client, 'fila-1');

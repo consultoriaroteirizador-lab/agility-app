@@ -1,4 +1,4 @@
-import { useCallback } from 'react';
+import { useCallback, useRef } from 'react';
 
 import { useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
@@ -30,9 +30,12 @@ export function useConcluirRotaPelaParada(routeId: string, onConcluida: () => vo
         router.replace('/(auth)/(tabs)');
     }, [onConcluida, queryClient, router]);
 
+    // A hora do toque: se a chamada cair por rede (até 60 s depois), é a hora do fato na fila.
+    const toque = useRef<string | undefined>(undefined);
+
     const enfileirar = useCallback(async () => {
         try {
-            await queueRouteAction({ kind: 'ROUTING_COMPLETE', routingId: routeId, payload: {} });
+            await queueRouteAction({ kind: 'ROUTING_COMPLETE', routingId: routeId, payload: {}, occurredAt: toque.current });
         } catch (error) {
             showToast({ message: mensagemDaApi(error, 'Não foi possível concluir a rota. Tente novamente.'), type: 'error' });
             return;
@@ -53,6 +56,7 @@ export function useConcluirRotaPelaParada(routeId: string, onConcluida: () => vo
     });
 
     const concluirRota = useCallback(() => {
+        toque.current = new Date().toISOString();
         if (vaiParaAFila(routeId)) {
             void enfileirar();
             return;

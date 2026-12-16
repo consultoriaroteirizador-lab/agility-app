@@ -132,6 +132,12 @@ describe('enqueueRouteAction', () => {
     expect(requestOutboxDrain).toHaveBeenCalledTimes(1)
   })
 
+  it('hora do toque: o occurredAt de quem chama vale (a chamada online pode ter caído depois de 60 s)', async () => {
+    await enqueueRouteAction(qc, { kind: 'SERVICE_START', routingId: 'r1', serviceId: 's1', payload: {}, occurredAt: '2026-12-16T11:59:00.000Z' }, OWNER)
+    const [item] = await mockStore.list(OWNER)
+    expect(item.payload).toMatchObject({ occurredAt: '2026-12-16T11:59:00.000Z' })
+  })
+
   it('sem arquivos: não persiste nada', async () => {
     await enqueueRouteAction(qc, { kind: 'SERVICE_START', routingId: 'r1', serviceId: 's1', payload: {} }, OWNER)
     expect(mockPersist).not.toHaveBeenCalled()

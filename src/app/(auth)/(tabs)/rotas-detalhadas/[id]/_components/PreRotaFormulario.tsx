@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useState } from 'react'
+import React, { useCallback, useMemo, useRef, useState } from 'react'
 
 import { useRouter } from 'expo-router'
 
@@ -37,11 +37,13 @@ export function PreRotaFormulario({ routeId }: { routeId: string }) {
   const [submitting, setSubmitting] = useState(false)
   const queueRouteAction = useQueueRouteAction()
   const online = useIsOnline()
+  // A hora do toque em iniciar: se a chamada cair por rede (até 60 s depois), é a hora do fato na fila.
+  const toqueInicio = useRef<string | undefined>(undefined)
 
   // Sem rede (ou o início caiu por rede): o início vai para a fila e a tela volta como em sucesso.
   const enfileirarInicio = useCallback(async () => {
     try {
-      await queueRouteAction({ kind: 'ROUTING_START', routingId: routeId, payload: {} })
+      await queueRouteAction({ kind: 'ROUTING_START', routingId: routeId, payload: {}, occurredAt: toqueInicio.current })
     } catch (error) {
       showToast({ message: mensagemDaApi(error, 'Não foi possível iniciar a rota. Tente novamente.'), type: 'error' })
       return
@@ -61,6 +63,7 @@ export function PreRotaFormulario({ routeId }: { routeId: string }) {
   })
 
   const iniciar = useCallback(() => {
+    toqueInicio.current = new Date().toISOString()
     if (vaiParaAFila(routeId)) {
       void enfileirarInicio()
       return
@@ -89,7 +92,7 @@ export function PreRotaFormulario({ routeId }: { routeId: string }) {
       // Sem rede (ou caiu por rede): a resposta vai para a fila (FORM_ANSWER da rota).
       resposta = await runOrQueue(
         () => createFormGroupAnswer(answer),
-        () => queueRouteAction({ kind: 'FORM_ANSWER', routingId: routeId, payload: { ...answer } }),
+        () => queueRouteAction({ kind: 'FORM_ANSWER', routingId: routeId, payload: { ...answer }, occurredAt: answer.respondedAt }),
         routeId,
       )
     } catch {
@@ -99,8 +102,9 @@ export function PreRotaFormulario({ routeId }: { routeId: string }) {
       setSubmitting(false)
     }
     // A resposta na fila: o início vai atrás dela, na mesma fila. Online o back recusaria o início com o
-    // pré-rota ainda pendente.
+    // pré-rota ainda pendente. O toque é o mesmo ("Enviar e iniciar rota").
     if (resposta === 'queued') {
+      toqueInicio.current = answer.respondedAt
       await enfileirarInicio()
       return
     }

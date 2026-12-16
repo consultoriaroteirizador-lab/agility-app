@@ -266,8 +266,9 @@ function StopDetailContent() {
       // `useStopActions`/`getCurrentCoords`.
       // Sem rede (ou caiu por rede): a chegada nesta nota vai para a fila com o mesmo corpo (vazio) e a
       // projeção local já a mostra em atendimento. Se nem a fila grava, o aviso de sempre.
+      const toque = new Date().toISOString();
       const enfileirarChegadaDaNota = () =>
-        queueRouteAction({ kind: 'SERVICE_ATTENDANCE', routingId: routeId, serviceId: pid, payload: {} }).catch(() => {
+        queueRouteAction({ kind: 'SERVICE_ATTENDANCE', routingId: routeId, serviceId: pid, payload: {}, occurredAt: toque }).catch(() => {
           showToast({ message: 'Não foi possível registrar a chegada nesta nota. Tente novamente ao abri-la.', type: 'error' });
         });
       const chegada = vaiParaAFila(routeId)

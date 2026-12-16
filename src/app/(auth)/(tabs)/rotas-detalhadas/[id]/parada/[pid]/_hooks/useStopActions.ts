@@ -93,6 +93,8 @@ export const useStopActions = ({
     // e agora o payload carrega código/motivo, então um start-attendance duplicado é
     // mais consequente. O ref bloqueia imediatamente. (Mesmo padrão do finalizingRef.)
     const startingAttendanceRef = useRef(false);
+    // A hora do toque no "Indo pra lá": se a chamada cair por rede (até 60 s depois), é a hora do fato na fila.
+    const toqueInicio = useRef<string | undefined>(undefined);
 
     useEffect(() => {
         // Confirmou "a caminho" (ou já avançou) → limpa pendência do start.
@@ -114,7 +116,7 @@ export const useStopActions = ({
     // projeção local já mostra a parada a caminho. Se nem a fila grava, volta o botão e avisa.
     const enfileirarInicio = useCallback(async () => {
         try {
-            await queueRouteAction({ kind: 'SERVICE_START', routingId: routeId, serviceId, payload: {} });
+            await queueRouteAction({ kind: 'SERVICE_START', routingId: routeId, serviceId, payload: {}, occurredAt: toqueInicio.current });
             onSuccess?.();
         } catch (error) {
             setPendingStart(false);
@@ -179,6 +181,7 @@ export const useStopActions = ({
     })
 
     const iniciar = useCallback(() => {
+        toqueInicio.current = new Date().toISOString();
         setPendingStart(true);
         if (vaiParaAFila(routeId)) {
             void enfileirarInicio();
@@ -225,6 +228,8 @@ export const useStopActions = ({
             return false;
         }
         startingAttendanceRef.current = true;
+        // A hora do fato: o toque, antes do GPS (até ~15 s) e da chamada que pode cair por timeout.
+        const occurredAt = new Date().toISOString();
         try {
             // Bloqueia só estados terminais; backend aceita PENDING/ASSIGNED/IN_PROGRESS → IN_ATTENDANCE.
             if (
@@ -263,6 +268,7 @@ export const useStopActions = ({
                         routingId: routeId,
                         serviceId,
                         payload: startAttendanceBody({ location, ...args }),
+                        occurredAt,
                     });
                 } catch (error) {
                     setPendingAttendance(false);

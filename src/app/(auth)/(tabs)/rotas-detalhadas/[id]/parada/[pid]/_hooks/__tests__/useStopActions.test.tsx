@@ -179,6 +179,7 @@ describe('useStopActions — sem internet a ação vai para a fila (Task 11)', (
                 serviceId: 'service-1',
                 baseUpdatedAt: SERVICE_UPDATED_AT,
                 payload: { pickupCode: '1234' },
+                occurredAt: expect.any(String),
             },
             'tenant-1:driver-1',
         );
@@ -205,6 +206,27 @@ describe('useStopActions — sem internet a ação vai para a fila (Task 11)', (
         );
         expect(mockShowToast).not.toHaveBeenCalled();
         act(() => tree.unmount());
+    });
+
+    it('"Estou aqui" que cai por rede depois do timeout: a hora do fato é a do toque', async () => {
+        jest.useFakeTimers({ now: new Date('2026-12-16T12:00:00.000Z'), doNotFake: ['setTimeout', 'setImmediate', 'nextTick', 'queueMicrotask', 'setInterval'] });
+        try {
+            mockStartAttendanceAsync.mockImplementation(async () => {
+                jest.setSystemTime(new Date('2026-12-16T12:01:00.000Z'));
+                attendanceError?.(ERRO_DE_REDE);
+                throw ERRO_DE_REDE;
+            });
+            const { tree, actions } = montarAcoes(queryClient);
+            await chegar(actions, { reasonCode: 'CLIENTE_AUSENTE' });
+            expect(mockEnqueue).toHaveBeenCalledWith(
+                queryClient,
+                expect.objectContaining({ kind: 'SERVICE_ATTENDANCE', occurredAt: '2026-12-16T12:00:00.000Z' }),
+                'tenant-1:driver-1',
+            );
+            act(() => tree.unmount());
+        } finally {
+            jest.useRealTimers();
+        }
     });
 
     it('online, recusa do servidor (4xx): não enfileira e devolve false, com o toast de hoje', async () => {
@@ -274,7 +296,7 @@ describe('useStopActions — sem internet a ação vai para a fila (Task 11)', (
         expect(mockStartService).not.toHaveBeenCalled();
         expect(mockEnqueue).toHaveBeenCalledWith(
             queryClient,
-            { kind: 'SERVICE_START', routingId: 'rota-1', serviceId: 'service-1', baseUpdatedAt: SERVICE_UPDATED_AT, payload: {} },
+            { kind: 'SERVICE_START', routingId: 'rota-1', serviceId: 'service-1', baseUpdatedAt: SERVICE_UPDATED_AT, payload: {}, occurredAt: expect.any(String) },
             'tenant-1:driver-1',
         );
         expect(onSuccess).toHaveBeenCalled();

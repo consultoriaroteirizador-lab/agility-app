@@ -154,6 +154,8 @@ export function useServiceCompletion(serviceType: ServiceFlowType) {
             return;
         }
         finalizingRef.current = true;
+        // A hora do fato: o toque em "Finalizar", antes das subidas e da chamada que pode cair por timeout.
+        const occurredAt = new Date().toISOString();
 
         try {
             // Validação inicial
@@ -396,6 +398,7 @@ export function useServiceCompletion(serviceType: ServiceFlowType) {
                     serviceId,
                     payload: { ...queued } as Record<string, unknown>,
                     ...(localFiles.length > 0 ? { localFiles } : {}),
+                    occurredAt,
                 });
             };
 

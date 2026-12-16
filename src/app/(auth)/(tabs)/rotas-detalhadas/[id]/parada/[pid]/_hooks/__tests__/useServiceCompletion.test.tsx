@@ -747,6 +747,7 @@ describe('useServiceCompletion — sem internet a conclusão vai para a fila (Ta
                 { field: 'photoProof', uris: ['file://local-1.jpg', 'file://local-2.jpg'] },
                 { field: 'customerSignature', uris: ['file:///cache/assinatura.png'] },
             ],
+            occurredAt: expect.any(String),
         });
         expect(mockBase64ToTempFile).toHaveBeenCalledWith('data:image/png;base64,abc', expect.stringMatching(/\.png$/));
         expect(ctx.setShowSuccess).toHaveBeenCalledWith(true);
@@ -773,6 +774,25 @@ describe('useServiceCompletion — sem internet a conclusão vai para a fila (Ta
             expect(ctx.setShowSuccess).toHaveBeenCalledWith(true);
         } finally {
             settleRouteAction(queryClient, 'fila-1');
+        }
+    });
+
+    it('a conclusão cai por rede depois do timeout: a hora do fato é a do toque em "Finalizar"', async () => {
+        jest.useFakeTimers({ now: new Date('2026-12-16T12:00:00.000Z'), doNotFake: ['setTimeout', 'setImmediate', 'nextTick', 'queueMicrotask', 'setInterval'] });
+        try {
+            mockCompleteServiceWithDetailsAsync.mockImplementation(async () => {
+                jest.setSystemTime(new Date('2026-12-16T12:01:00.000Z'));
+                throw { success: false, error: { message: 'Sem conexão', code: 'AU-000' } };
+            });
+            const ctx = makeParadaContext({ ...COMPLETO, signature: 'services/assinatura.png' });
+            await finalizar(ctx);
+            expect(mockEnqueue).toHaveBeenCalledWith(
+                queryClient,
+                expect.objectContaining({ kind: 'SERVICE_COMPLETION', occurredAt: '2026-12-16T12:00:00.000Z' }),
+                'tenant-1:driver-1',
+            );
+        } finally {
+            jest.useRealTimers();
         }
     });
 

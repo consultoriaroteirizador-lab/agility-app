@@ -7,7 +7,7 @@
  * @module rotas-detalhadas/hooks/useRouteActions
  */
 
-import { useCallback, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { Linking, Platform } from 'react-native'
 
 import { erroDeRede, mensagemDaApi } from '@/api/apiErrorMessage'
@@ -218,6 +218,9 @@ export function useRouteActions(
     const [popupConcluirRota, setPopupConcluirRota] = useState(false)
     const [navigationPopup, setNavigationPopup] = useState(false)
     const [navigationStop, setNavigationStop] = useState<Parada | null>(null)
+    // A hora do toque em iniciar/concluir: se a chamada cair por rede (até 60 s depois), é a hora do fato na fila.
+    const toqueInicio = useRef<string | undefined>(undefined)
+    const toqueConclusao = useRef<string | undefined>(undefined)
 
     // ========================================
     // MUTATIONS
@@ -227,7 +230,7 @@ export function useRouteActions(
     // (nenhum) e a tela segue como em sucesso; a projeção local já mostra a rota em andamento/concluída.
     const enfileirarInicio = useCallback(async () => {
         try {
-            await queueRouteAction({ kind: 'ROUTING_START', routingId: rotaId, payload: {} })
+            await queueRouteAction({ kind: 'ROUTING_START', routingId: rotaId, payload: {}, occurredAt: toqueInicio.current })
         } catch (error) {
             showToast({ message: mensagemDaApi(error, 'Não foi possível iniciar a rota. Tente novamente.'), type: 'error' })
             onStartError?.(error)
@@ -238,7 +241,7 @@ export function useRouteActions(
 
     const enfileirarConclusao = useCallback(async () => {
         try {
-            await queueRouteAction({ kind: 'ROUTING_COMPLETE', routingId: rotaId, payload: {} })
+            await queueRouteAction({ kind: 'ROUTING_COMPLETE', routingId: rotaId, payload: {}, occurredAt: toqueConclusao.current })
         } catch (error) {
             showToast({ message: mensagemDaApi(error, 'Não foi possível concluir a rota. Tente novamente.'), type: 'error' })
             onCompleteError?.(error)
@@ -302,6 +305,7 @@ export function useRouteActions(
             console.error('[useRouteActions] rotaId não fornecido')
             return
         }
+        toqueInicio.current = new Date().toISOString()
         if (vaiParaAFila(rotaId)) {
             void enfileirarInicio()
             return
@@ -317,6 +321,7 @@ export function useRouteActions(
             console.error('[useRouteActions] rotaId não fornecido')
             return
         }
+        toqueConclusao.current = new Date().toISOString()
         if (vaiParaAFila(rotaId)) {
             void enfileirarConclusao()
             return

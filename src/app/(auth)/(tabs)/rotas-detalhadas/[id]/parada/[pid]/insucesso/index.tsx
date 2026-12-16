@@ -254,6 +254,8 @@ function FalhaScreenContent() {
 
   const handleSubmit = async () => {
     if (carimbando) return;
+    // A hora do fato: o toque, antes do GPS (até 5 s) e da chamada que pode cair por timeout.
+    const occurredAt = new Date().toISOString();
     // Só submete um motivo confirmado no catálogo CARREGADO. Cobre o caso
     // offline-nunca-cacheado + draft antigo (enum legado ou motivo desativado):
     // sem catálogo carregado, `options` é vazio e o guard de reset (efeito acima)
@@ -311,6 +313,7 @@ function FalhaScreenContent() {
         serviceId,
         payload: { ...payload },
         ...(fotosNoAparelho.length > 0 ? { localFiles: [{ field: 'photoProof' as const, uris: fotosNoAparelho }] } : {}),
+        occurredAt,
       });
     } catch (error) {
       setIsSubmitting(false);

@@ -26,6 +26,11 @@ export interface RouteActionInput {
   payload: Record<string, unknown>
   /** Fotos e assinaturas ainda no aparelho, na ordem em que foram tiradas. */
   localFiles?: { field: RouteActionFileField; uris: string[] }[]
+  /**
+   * A hora do fato: quando o motorista tocou. Quem chama a captura no toque, porque a ação pode chegar à fila só
+   * depois de a chamada online cair por timeout (60 s) ou de subidas lentas. Sem ela, vale a hora de enfileirar.
+   */
+  occurredAt?: string
 }
 
 /** O que vai no JSON da fila. `localFiles` já aponta para as cópias duráveis (`OutboxItem.files`, na mesma ordem). */
@@ -39,13 +44,13 @@ export interface RouteActionOutboxPayload {
 }
 
 /**
- * Guarda a ação na fila com um id novo (a chave de idempotência do back) e a hora de agora (a hora do fato),
+ * Guarda a ação na fila com um id novo (a chave de idempotência do back) e a hora do fato (a do toque, ou a de agora),
  * copia as fotos para um lugar durável e projeta a ação no cache para o wizard seguir. Rejeita se não conseguir
  * guardar (disco cheio): nada fica projetado e quem chama mantém a tela.
  */
 export async function enqueueRouteAction(qc: QueryClient, input: RouteActionInput, owner: string): Promise<void> {
   const id = randomUUID()
-  const occurredAt = new Date().toISOString()
+  const occurredAt = input.occurredAt ?? new Date().toISOString()
   const groups = (input.localFiles ?? []).filter(g => g.uris.length > 0)
   const allUris = groups.flatMap(g => g.uris)
 

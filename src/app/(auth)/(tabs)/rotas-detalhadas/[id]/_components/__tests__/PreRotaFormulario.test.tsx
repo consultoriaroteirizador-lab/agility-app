@@ -152,8 +152,9 @@ describe('PreRotaFormulario sem rede (Task 11)', () => {
             entityId: 'r-1',
             formAnswers: [{ formId: 'f-1', answers: [{ questionId: 'q-1', value: 'Sim' }] }],
         },
+        occurredAt: expect.any(String),
     };
-    const ROUTING_START = { kind: 'ROUTING_START', routingId: 'r-1', payload: {} };
+    const ROUTING_START = { kind: 'ROUTING_START', routingId: 'r-1', payload: {}, occurredAt: expect.any(String) };
 
     const enviar = async () => {
         render();

@@ -124,6 +124,7 @@ describe('ParadaContext sem rede (Task 11)', () => {
                 baseUpdatedAt: '2026-12-16T10:00:00.000Z',
                 payload: { status: 'DAMAGED', notes: 'Amassada', lineId: 'l1', family: 'items' },
                 localFiles: [{ field: 'photoProof', uris: ['file:///fotos/dano.jpg'] }],
+                occurredAt: expect.any(String),
             },
             'tenant-1:driver-1',
         );
@@ -178,6 +179,7 @@ describe('ParadaContext sem rede (Task 11)', () => {
                     entityId: 's1',
                     formAnswers: [{ formId: 'f1', answers: [{ questionId: 'q1', value: 'Sim' }] }],
                 },
+                occurredAt: expect.any(String),
             },
             'tenant-1:driver-1',
         );
