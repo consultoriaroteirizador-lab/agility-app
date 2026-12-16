@@ -20,9 +20,11 @@ import { useLoadFonts, useInvalidQueryLogout } from '@/hooks';
 import { goChanceTemporaryPasswordScreen, goHomeScreen, goLoginScreen, goRegisterAllowsBiometricScreen, goUpdateVersionScreen } from '@/routes/routesService';
 import { NotificationProvider, useAuthCredentialsService } from '@/services';
 import { AuthCredentialsProvider } from '@/services/authCredentials/Providers/AuthCredentialsProvider';
+import { setupOnlineManager } from '@/services/network/onlineManagerSetup';
 import { TenantProvider } from '@/services/tenantStorage/Providers/TenantProvider';
 import { theme } from '@/theme';
 
+setupOnlineManager();
 
 
 function InitialLayout() {
@@ -159,6 +161,8 @@ export function AppProviders({ children }: AppProvidersProps) {
       },
       mutations: {
         retry: false,
+        // Sem rede a mutation falha na hora (a Parte 1 usa o erro para enfileirar), não fica pausada.
+        networkMode: 'always',
       },
     },
   }));
