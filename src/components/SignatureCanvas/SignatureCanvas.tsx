@@ -12,6 +12,21 @@ import { Box } from '../BoxBackGround/BoxBackGround';
 import { TouchableOpacityBox } from '../RestyleComponent/RestyleComponent';
 import { Text } from '../Text/Text';
 
+/** Menos que isso não é uma imagem: o cabeçalho de um PNG válido sozinho já passa de 60 bytes. */
+const MIN_BYTES_DA_IMAGEM = 100;
+
+/**
+ * A assinatura que o quadro devolveu tem desenho. Recusa o que não é imagem: com o quadro sem tamanho (a WebView
+ * ainda sem layout), o canvas devolve `data:,` ou uma imagem de poucos bytes, e isso chegava ao servidor como
+ * assinatura (em 17/12 subiram PNGs de 3 bytes).
+ */
+export function assinaturaTemDesenho(dataUrl: string | null | undefined): boolean {
+  const base64 = /^data:image\/[a-z+.-]+;base64,(.*)$/i.exec(dataUrl ?? '')?.[1] ?? '';
+  return Math.floor((base64.replace(/=+$/, '').length * 3) / 4) >= MIN_BYTES_DA_IMAGEM;
+}
+
+export const ASSINATURA_VAZIA = 'Assine no quadro antes de confirmar.';
+
 type SignatureCanvasProps = {
   onClear: () => void;
   onSave: (signatureUri: string) => void;
@@ -41,9 +56,14 @@ export default function SignatureCanvas({
 }: SignatureCanvasProps) {
   const ref = useRef<any>(null);
   const [isLoading, setIsLoading] = useState(false);
+  const [vazia, setVazia] = useState(false);
   const theme = useTheme<Theme>();
 
   const handleOK = async (signature: string) => {
+    if (!assinaturaTemDesenho(signature)) {
+      handleEmpty();
+      return;
+    }
     setIsLoading(true);
     try {
       await onSave(signature);
@@ -52,13 +72,14 @@ export default function SignatureCanvas({
     }
   };
 
+  // Confirmar sem desenho: avisa no próprio quadro, e quem usa o quadro não recebe nada para salvar.
   const handleEmpty = () => {
-    if (onEmpty) {
-      onEmpty();
-    }
+    setVazia(true);
+    onEmpty?.();
   };
 
   const handleClear = () => {
+    setVazia(false);
     ref.current?.clearSignature();
     onClear();
   };
@@ -101,6 +122,7 @@ export default function SignatureCanvas({
           ref={ref}
           onOK={handleOK}
           onEmpty={handleEmpty}
+          onBegin={() => setVazia(false)}
           onClear={handleClear}
           autoClear={false}
           descriptionText=""
@@ -133,6 +155,12 @@ export default function SignatureCanvas({
             Salvando assinatura...
           </Text>
         </TouchableOpacityBox>
+      )}
+
+      {vazia && (
+        <Text color="colorTextError" preset="text14" textAlign="center" paddingTop="y4">
+          {ASSINATURA_VAZIA}
+        </Text>
       )}
 
       <TouchableOpacityBox
