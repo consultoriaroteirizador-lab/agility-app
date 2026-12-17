@@ -8,7 +8,7 @@ import { routingService } from '@/domain/agility/routing/routingService'
 import { findMyActiveRoutings } from '@/domain/agility/routing/useCase/useFindMyRoutings'
 import { lineRoute } from '@/domain/agility/service/serviceLines'
 import { serviceService } from '@/domain/agility/service/serviceService'
-import { KEY_DRIVER, KEY_FORM_GROUPS, KEY_OCCURRENCE_REASONS, KEY_ROUTINGS, KEY_SERVICES, MY_ACTIVE_ROUTINGS_KEY } from '@/domain/queryKeys'
+import { FUEL_CONTEXT_KEY, KEY_DRIVER, KEY_FORM_GROUPS, KEY_OCCURRENCE_REASONS, KEY_ROUTINGS, KEY_SERVICES, MY_ACTIVE_ROUTINGS_KEY } from '@/domain/queryKeys'
 import { tentarDeNovoSeCaiuARede } from '@/services/network/queryRetry'
 import { saveFuelContextMirror } from '@/services/storage/fuelContextStorage'
 import { saveOccurrenceReasonsMirror } from '@/services/storage/occurrenceReasonsStorage'
@@ -56,10 +56,14 @@ function sharedTasks(fetch: CacheFetch, owner: string | null | undefined): (() =
     () => fetch([KEY_OCCURRENCE_REASONS, 'LAST_MILE'], reasons('LAST_MILE')),
     () => fetch([KEY_OCCURRENCE_REASONS, 'TRANSFER'], reasons('TRANSFER')),
     () => fetch([KEY_DRIVER, 'me'], () => driverService.getMe()),
+    // Pela chave da tela: direto na API, o useFuelEntryContext não via a resposta e buscava de novo.
     async () => {
       if (!owner) return
-      const ctx = await fuelEntryAPI.getContext()
-      await saveFuelContextMirror(owner, ctx)
+      await fetch(FUEL_CONTEXT_KEY, async () => {
+        const ctx = await fuelEntryAPI.getContext()
+        await saveFuelContextMirror(owner, ctx)
+        return ctx
+      })
     },
   ]
 }
