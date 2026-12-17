@@ -143,6 +143,15 @@ describe('prefetchRouteForOffline', () => {
     expect(mockSaveFuel).toHaveBeenCalledWith('t:u', { plate: 'ABC' })
   })
 
+  it('guarda o contexto de abastecimento na chave que a tela lê, e não busca duas vezes', async () => {
+    // Antes ia direto na API, fora do cache: o useFuelEntryContext não via a resposta e buscava de novo
+    // (duas chamadas a /fuel-entries/me/context na mesma abertura, 17/12/2026).
+    await prefetchSharedForOffline(qc, { owner: 't:u' })
+    expect(qc.getQueryData(['fuel-entries', 'context'])).toEqual({ plate: 'ABC' })
+    await qc.fetchQuery({ queryKey: ['fuel-entries', 'context'], queryFn: mockFuel.getContext, staleTime: 60_000 })
+    expect(mockFuel.getContext).toHaveBeenCalledTimes(1)
+  })
+
   it('sem dono, não grava o espelho', async () => {
     await prefetchRouteForOffline(qc, 'r1')
     expect(mockSaveFuel).not.toHaveBeenCalled()

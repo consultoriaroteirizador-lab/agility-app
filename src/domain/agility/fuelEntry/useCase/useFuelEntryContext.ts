@@ -3,14 +3,14 @@ import { useCallback } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { erroDeRede, erroDeTimeout, erroTransitorio } from '@/api/apiErrorMessage';
-import { KEY_FUEL_ENTRIES } from '@/domain/queryKeys';
+import { FUEL_CONTEXT_KEY } from '@/domain/queryKeys';
 import { useAuthCredentialsService } from '@/services';
 import { useOutboxOwner } from '@/services/outbox';
 import { loadFuelContextMirror, saveFuelContextMirror } from '@/services/storage/fuelContextStorage';
 
 import { fuelEntryAPI } from '../fuelEntryAPI';
 
-const CONTEXT_KEY = [KEY_FUEL_ENTRIES, 'context'];
+const CONTEXT_KEY = FUEL_CONTEXT_KEY;
 
 /**
  * Placa, combustível sugerido e último odômetro. 422 (sem veículo, veículo de outra filial, elétrico) é

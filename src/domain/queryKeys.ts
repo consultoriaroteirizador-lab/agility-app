@@ -24,6 +24,9 @@ export const KEY_FUEL_ENTRIES = 'fuel-entries'
  */
 export const MY_ACTIVE_ROUTINGS_KEY = [KEY_ROUTINGS, 'my-routings', 'ACTIVE'] as const
 
+/** Placa, combustível e último odômetro (`useFuelEntryContext`). A pré-carga grava aqui para a tela não buscar de novo. */
+export const FUEL_CONTEXT_KEY = [KEY_FUEL_ENTRIES, 'context'] as const
+
 /**
  * Chaves invalidadas a cada push recebido ou tocado (ver `NotificationContext`).
  * Invalidar só refaz as queries com observador ativo, então o custo é baixo.
