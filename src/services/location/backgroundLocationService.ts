@@ -646,7 +646,15 @@ async function doStartBackgroundTracking(driverId: string): Promise<void> {
     },
   } as unknown as Parameters<typeof BackgroundGeolocation.setConfig>[0]);
 
-  await BackgroundGeolocation.start();
+  // Com stopOnTerminate:false o `ready()` religa sozinho o GPS que ficou ligado
+  // da última abertura. Um start por cima desse religamento é recusado
+  // ("Waiting for previous start action to complete"), e o erro pulava o resto.
+  const { enabled } = await BackgroundGeolocation.getState();
+  if (enabled) {
+    console.log('[BGGeolocation] SDK já religado pelo ready, sem novo start');
+  } else {
+    await BackgroundGeolocation.start();
+  }
 
   trackingState.isTracking = true;
   trackingState.isEnabled = true;
