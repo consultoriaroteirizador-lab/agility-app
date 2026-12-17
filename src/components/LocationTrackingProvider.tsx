@@ -6,7 +6,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useFindOneDriver } from '@/domain/agility/driver/useCase';
 import type { OfferPayload } from '@/domain/agility/offer/offerStore';
 import { RoutingStatus } from '@/domain/agility/routing/dto/types';
-import { useFindMyRoutings } from '@/domain/agility/routing/useCase';
+import { useFindMyActiveRoutings } from '@/domain/agility/routing/useCase';
 import { useTrackingWebSocket } from '@/domain/agility/tracking';
 import type { DriverLocationUpdate } from '@/domain/agility/tracking';
 import { authAdapter } from '@/domain/Auth/authAdapter';
@@ -58,7 +58,7 @@ export function LocationTrackingProvider({ children }: { children: React.ReactNo
   // disponível (toggle da home) — ver shouldTrack. Disponível-ocioso também é
   // rastreado (alimenta o "solto" no monitoramento). A query de disponibilidade
   // (useFindOneDriver) compartilha cache com a tela de rotas.
-  const { routings } = useFindMyRoutings();
+  const { routings } = useFindMyActiveRoutings();
   const hasInProgressRoute = routings.some(
     (r) => r.status === RoutingStatus.IN_PROGRESS,
   );

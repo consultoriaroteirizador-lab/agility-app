@@ -1,34 +1,44 @@
 import { useQuery } from '@tanstack/react-query'
 
-import { KEY_ROUTINGS } from '@/domain/queryKeys'
+import { KEY_ROUTINGS, MY_ACTIVE_ROUTINGS_KEY } from '@/domain/queryKeys'
 import { logDeFalha } from '@/services/network/logDeFalha'
 import { tentarDeNovoSeCaiuARede } from '@/services/network/queryRetry'
 
 import type { ListRoutingsRequest } from '../dto'
+import { RoutingStatus } from '../dto/types'
 import { routingService } from '../routingService'
 
-const isDevelopment = __DEV__;
+/**
+ * O que o motorista tem para rodar. A home, o rastreamento e a trava de "uma rota em andamento por vez"
+ * só precisam disto; a lista inteira (canceladas e concluídas, centenas de rotas) é assunto do Histórico.
+ */
+export const ACTIVE_ROUTING_STATUSES: readonly RoutingStatus[] = [RoutingStatus.ASSIGNED, RoutingStatus.IN_PROGRESS]
 
+export function findMyActiveRoutings() {
+    return routingService.findMyRoutings({ statuses: [...ACTIVE_ROUTING_STATUSES] })
+}
+
+/** Lista completa do motorista (todas as situações). Só o Histórico deve usar: é a busca pesada. */
 export function useFindMyRoutings(params?: ListRoutingsRequest) {
+    return useMyRoutingsQuery([KEY_ROUTINGS, 'my-routings', params?.status], () => routingService.findMyRoutings(params))
+}
+
+/** Rotas atribuídas e em andamento do motorista. */
+export function useFindMyActiveRoutings() {
+    return useMyRoutingsQuery(MY_ACTIVE_ROUTINGS_KEY, findMyActiveRoutings)
+}
+
+function useMyRoutingsQuery(
+    queryKey: readonly unknown[],
+    fetchRoutings: () => ReturnType<typeof routingService.findMyRoutings>,
+) {
     const { data, dataUpdatedAt, isLoading, isError, error, refetch, isRefetching } = useQuery({
-        queryKey: [KEY_ROUTINGS, 'my-routings', params?.status],
+        queryKey,
         queryFn: async () => {
-            if (isDevelopment) {
-                console.log('[useFindMyRoutings] Iniciando busca de rotas com params:', params);
-            }
             try {
-                const result = await routingService.findMyRoutings(params);
-                if (isDevelopment) {
-                    console.log('[useFindMyRoutings] Resposta do service:', JSON.stringify(result, null, 2));
-                    console.log('[useFindMyRoutings] result.result:', result?.result);
-                    console.log('[useFindMyRoutings] result.result é array?', Array.isArray(result?.result));
-                    console.log('[useFindMyRoutings] result.result length:', result?.result?.length);
-                }
-                return result;
+                return await fetchRoutings();
             } catch (err) {
-                if (isDevelopment) {
-                    logDeFalha('[useFindMyRoutings] Erro ao buscar rotas:', err);
-                }
+                if (__DEV__) logDeFalha('[useFindMyRoutings] Erro ao buscar rotas:', err);
                 throw err;
             }
         },
@@ -36,18 +46,6 @@ export function useFindMyRoutings(params?: ListRoutingsRequest) {
     })
 
     const routings = Array.isArray(data?.result) ? (data?.result ?? []) : [];
-
-    if (isDevelopment) {
-        console.log('[useFindMyRoutings] Hook state:', {
-            isLoading,
-            isError,
-            error: error?.message,
-            dataExists: !!data,
-            dataResultExists: !!data?.result,
-            dataResultIsArray: Array.isArray(data?.result),
-            routingsCount: routings.length,
-        });
-    }
 
     return {
         routings,

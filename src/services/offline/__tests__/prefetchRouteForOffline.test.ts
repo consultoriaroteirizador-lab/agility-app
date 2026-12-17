@@ -64,7 +64,10 @@ describe('prefetchRouteForOffline', () => {
   it('enche o cache com as mesmas chaves das telas', async () => {
     await prefetchRouteForOffline(qc, 'r1', { owner: 't:u' })
     const has = (key: unknown[]) => qc.getQueryData(key) !== undefined
-    expect(has(['routings', 'my-routings', undefined])).toBe(true)
+    // Só as rotas atribuídas e em andamento: a lista completa é o histórico, pesado e inútil offline.
+    expect(has(['routings', 'my-routings', 'ACTIVE'])).toBe(true)
+    expect(has(['routings', 'my-routings', undefined])).toBe(false)
+    expect(mockRouting.findMyRoutings).toHaveBeenCalledWith({ statuses: ['ASSIGNED', 'IN_PROGRESS'] })
     expect(has(['routings', 'r1'])).toBe(true)
     expect(has(['routings', 'map-data', 'r1'])).toBe(true)
     expect(has(['routings', 'pending-returns', 'r1'])).toBe(true)

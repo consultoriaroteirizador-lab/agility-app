@@ -21,7 +21,7 @@ import { useRouter } from 'expo-router'
 
 import { ServiceFlowTheme } from '@/components'
 import type { RoutingResponse } from '@/domain/agility/routing/dto'
-import { useFindMyRoutings } from '@/domain/agility/routing/useCase'
+import { useFindMyActiveRoutings } from '@/domain/agility/routing/useCase'
 import { KEY_ROUTINGS } from '@/domain/queryKeys'
 import { useToastService } from '@/services/Toast/useToast'
 
@@ -331,7 +331,7 @@ export function RotaProvider({ children, routeId }: RotaProviderProps) {
     // Trava de iniciar rota: mesma regra da home — não pode iniciar uma segunda rota
     // enquanto houver OUTRA já em andamento (IN_PROGRESS). Esta tela é acessível por
     // notificação/lista, então o botão "Iniciar Rota" também precisa dessa validação.
-    const { routings } = useFindMyRoutings()
+    const { routings } = useFindMyActiveRoutings()
     // F2 item 14: com o formulário pré-rota pendente, abre o formulário em vez de iniciar.
     const iniciarRota = useCallback(() => {
         const decisao = decidirInicio({ routeId, routings, preRouteForm: routing?.preRouteForm })

@@ -30,7 +30,7 @@ describe('shouldPersistQuery', () => {
   it.each([
     [['services', 'routing', 'r1']],
     [['services', 's1']],
-    [['routings', 'my-routings', undefined]],
+    [['routings', 'my-routings', 'ACTIVE']],
     [['routings', 'r1']],
     [['routings', 'map-data', 'r1']],
     [['routings', 'pending-returns', 'r1']],
@@ -60,6 +60,9 @@ describe('shouldPersistQuery', () => {
     [['routings', 'return-manifest', 'r1']],
     [['routings', 'in-progress']],
     [['services', 'pending']],
+    // O histórico inteiro do motorista (centenas de rotas) e o filtro da tela de equipe não servem offline.
+    [['routings', 'my-routings', undefined]],
+    [['routings', 'my-routings', 'IN_PROGRESS']],
   ])('não persiste %j (fora da lista da rota)', async (key) => {
     const { qc, ready } = build(key as unknown[])
     expect(shouldPersistQuery(await ready)).toBe(false)
