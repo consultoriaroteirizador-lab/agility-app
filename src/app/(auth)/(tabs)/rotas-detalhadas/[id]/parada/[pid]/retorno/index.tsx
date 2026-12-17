@@ -1,10 +1,11 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { TextInput } from 'react-native';
 
 import { useQueryClient } from '@tanstack/react-query';
 import * as ImagePicker from 'expo-image-picker';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 
+import { erroDeRede } from '@/api/apiErrorMessage';
 import { ActivityIndicator, Box, Button, LocalIcon, ScreenBase, Text, TouchableOpacityBox, ServiceFlowTheme } from '@/components';
 import { ButtonBack } from '@/components/Button/ButtonBack';
 import { Icon } from '@/components/Icon/Icon';
@@ -17,7 +18,8 @@ import { useRouteDirections } from '@/domain/ors/useRouteDirections';
 import { KEY_ROUTINGS, KEY_SERVICES } from '@/domain/queryKeys';
 import { formatHHmm } from '@/functions';
 import { getCurrentCoords } from '@/services/location/getCurrentCoords';
-import { AINDA_ENVIANDO, avisarSeSemInternet, esperarFilaDaRota, vaiParaAFila } from '@/services/offline/runOrQueue';
+import { vaiParaAFila } from '@/services/offline/runOrQueue';
+import { useQueueRouteAction } from '@/services/offline/useQueueRouteAction';
 import { useToastService } from '@/services/Toast/useToast';
 import { measure } from '@/theme';
 
@@ -78,12 +80,34 @@ function RetornoContent() {
 
   // Como o retorno é a ÚLTIMA parada, concluí-lo finaliza a rota: encadeia o
   // complete da routing e vai pra home (sem voltar pro botão "Concluir Rota").
+  // A hora do toque em "Concluir retorno": se a chamada cair por rede, é a hora do fato na fila.
+  const toque = useRef<string | undefined>(undefined);
+  const queueRouteAction = useQueueRouteAction();
+
+  // O fechamento da rota na fila, logo atrás do retorno. Sai para a lista sem esperar o refetch: sem rede ele pausaria.
+  const enfileirarFimDaRota = useCallback(async () => {
+    try {
+      await queueRouteAction({ kind: 'ROUTING_COMPLETE', routingId: routeId, payload: {}, occurredAt: toque.current });
+    } catch {
+      showToast({ message: 'Retorno concluído. Finalize a rota na lista de paradas.', type: 'success' });
+      setTimeout(() => router.back(), 400);
+      return;
+    }
+    void queryClient.invalidateQueries({ queryKey: [KEY_ROUTINGS] });
+    router.replace('/(auth)/(tabs)');
+  }, [queueRouteAction, routeId, showToast, router, queryClient]);
+
   const { completeRouting, isLoading: isCompletingRouting } = useCompleteRouting({
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: [KEY_ROUTINGS] });
       router.replace('/(auth)/(tabs)');
     },
-    onError: () => {
+    onError: (error) => {
+      // Retorno concluído e o fechamento da rota caiu por rede: o fechamento vai para a fila.
+      if (erroDeRede(error)) {
+        void enfileirarFimDaRota();
+        return;
+      }
       // Rota não pôde fechar agora (ex.: outra pendência) — volta às paradas.
       showToast({ message: 'Retorno concluído. Finalize a rota na lista de paradas.', type: 'success' });
       setTimeout(() => router.back(), 400);
@@ -233,16 +257,8 @@ function RetornoContent() {
   // finaliza via completion-details (persiste em services.return_checklist).
   const handleConcluirRetorno = useCallback(async () => {
     if (submitting || isCompleting) return;
-    // O retorno ao CD ainda não tem tipo na fila offline: sem rede avisa e não chama a API.
-    if (avisarSeSemInternet(showToast)) return;
+    toque.current = new Date().toISOString();
     setSubmitting(true);
-    // Ação desta rota ainda na fila (feita sem rede): concluir online agora passaria na frente dela, e o
-    // back fecharia a rota sem aquela parada. Espera a fila sair (até 10 s) e nunca passa na frente.
-    if (vaiParaAFila(routeId) && !(await esperarFilaDaRota(routeId))) {
-      setSubmitting(false);
-      if (!avisarSeSemInternet(showToast)) showToast({ message: AINDA_ENVIANDO, type: 'error' });
-      return;
-    }
     try {
       const returnChecklist = montarReturnChecklist({
         items,
@@ -251,34 +267,58 @@ function RetornoContent() {
         pendentes: pedidosVolta,
         pedidoConferred,
       });
+      const coords = await getCurrentCoords();
+      // O corpo de `completion-details` sem as fotos: online elas sobem antes; na fila vão como arquivo do aparelho.
+      const details = {
+        returnChecklist,
+        // Spread condicional, não `?? null`: `returnFacilityId` é @IsUUID() no
+        // backend, então null ou string vazia derrubaria a conclusão com 400.
+        ...(cdDaDevolucao ? { returnFacilityId: cdDaDevolucao } : {}),
+        ...(recebedor.trim() ? { receivedBy: recebedor.trim() } : {}),
+        ...(coords ? { latitude: coords.latitude, longitude: coords.longitude, accuracy: coords.accuracy } : {}),
+      };
 
-      let photoProof: string | undefined;
-      if (photos.length > 0) {
-        const urls = await uploadMultipleServicePhotos(photos, serviceId, 'before');
-        const joined = urls.filter(Boolean).join(',');
-        if (joined) photoProof = joined;
+      // Sem rede, com ação desta rota ainda esperando envio, ou quando a chamada cai por rede: o retorno vai para a
+      // fila (o mesmo `SERVICE_COMPLETION` das outras paradas) e, sendo a última parada, o fechamento da rota vai
+      // logo atrás. A fila envia na ordem em que o motorista fez, então nunca passa na frente do que já esperava.
+      const enfileirarRetorno = async () => {
+        const fotos = photos.map((p) => p.uri).filter(Boolean);
+        await queueRouteAction({
+          kind: 'SERVICE_COMPLETION',
+          routingId: routeId,
+          serviceId,
+          payload: details,
+          ...(fotos.length > 0 ? { localFiles: [{ field: 'photoProof' as const, uris: fotos }] } : {}),
+          occurredAt: toque.current,
+        });
+        if (othersDone) await enfileirarFimDaRota();
+        else setTimeout(() => router.back(), 300);
+      };
+
+      if (vaiParaAFila(routeId)) {
+        await enfileirarRetorno();
+        return;
       }
 
-      const coords = await getCurrentCoords();
-
-      await completeServiceWithDetailsAsync({
-        id: serviceId,
-        details: {
-          returnChecklist,
-          // Spread condicional, não `?? null`: `returnFacilityId` é @IsUUID() no
-          // backend, então null ou string vazia derrubaria a conclusão com 400.
-          ...(cdDaDevolucao ? { returnFacilityId: cdDaDevolucao } : {}),
-          ...(recebedor.trim() ? { receivedBy: recebedor.trim() } : {}),
-          ...(photoProof ? { photoProof } : {}),
-          ...(coords ? { latitude: coords.latitude, longitude: coords.longitude, accuracy: coords.accuracy } : {}),
-        },
-      });
+      try {
+        let photoProof: string | undefined;
+        if (photos.length > 0) {
+          const urls = await uploadMultipleServicePhotos(photos, serviceId, 'before');
+          const joined = urls.filter(Boolean).join(',');
+          if (joined) photoProof = joined;
+        }
+        await completeServiceWithDetailsAsync({ id: serviceId, details: { ...details, ...(photoProof ? { photoProof } : {}) } });
+      } catch (error) {
+        if (!erroDeRede(error)) throw error;
+        await enfileirarRetorno();
+        return;
+      }
 
       // Retorno é a última parada → finaliza a rota direto (sem voltar pro botão
       // "Concluir Rota"). Só encadeia se as demais paradas já estão terminais;
       // caso contrário, volta às paradas (cenário fora de ordem).
       if (othersDone) {
-        completeRouting(routeId); // onSuccess: invalida + vai pra home; onError: volta às paradas
+        completeRouting(routeId); // onSuccess: invalida + vai pra home; onError: fila (rede) ou volta às paradas
       } else {
         setTimeout(() => router.back(), 300);
       }
@@ -287,7 +327,7 @@ function RetornoContent() {
     } finally {
       setSubmitting(false);
     }
-  }, [submitting, isCompleting, items, conferred, receivedQty, pedidosVolta, pedidoConferred, cdDaDevolucao, recebedor, photos, serviceId, othersDone, routeId, completeServiceWithDetailsAsync, completeRouting, router, showToast]);
+  }, [submitting, isCompleting, items, conferred, receivedQty, pedidosVolta, pedidoConferred, cdDaDevolucao, recebedor, photos, serviceId, othersDone, routeId, completeServiceWithDetailsAsync, completeRouting, router, showToast, queueRouteAction, enfileirarFimDaRota]);
 
   // Endereço do retorno: do ponto de retorno (quando cadastrado); senão um
   // rótulo padrão. NUNCA mostra lat/long cru no cabeçalho.

@@ -523,7 +523,7 @@ Validação: `tsc` limpo; `jest` com 234 suítes e 2137 testes passando. Cada ta
 - **Avisos.**
   - CONFLICT_PENDING, código divergente e decisão da central ficam gravados por dono.
   - O `message` do `service_updated` ("A central revisou a parada…") é ouvido no provider global, vira toast e fica gravado.
-- **Só com internet.** Retorno ao CD, aceitar oferta, handoff, reabrir parada, trocar e consultar equipamento mostram "Disponível só com internet.". Concluir uma rota com retorno monitorado ao CD **não** funciona offline: é uma lacuna do plano, registrada no backlog.
+- **Só com internet.** Aceitar oferta, handoff, reabrir parada, trocar e consultar equipamento mostram "Disponível só com internet.". **Atualizado em 17/12:** o retorno ao CD saiu desta lista. A conclusão dele usa o mesmo `completion-details` das outras paradas, então vai para a fila como `SERVICE_COMPLETION`, e o fechamento da rota vai logo atrás como `ROUTING_COMPLETE`. Não precisou de tipo novo no back. Com rede e ação da rota ainda na fila, o retorno também entra na fila em vez de travar o motorista.
 - O código de entrega offline inválido mostra "Código inválido, confira com o cliente.".
 - O aviso do "Sair" conta todas as ações PENDING do dono, não só o abastecimento.
 
@@ -536,7 +536,7 @@ Validação: `tsc` limpo; `jest` com 234 suítes e 2137 testes passando. Cada ta
 
 - **Alta prioridade.**
   - Fotos tiradas offline ficam fora do rascunho da parada. Se o app morrer antes de finalizar, elas se perdem.
-  - Concluir uma rota com retorno monitorado ao CD sem internet. Precisa de um kind de sync novo no back e da ligação no app.
+  - ~~Concluir uma rota com retorno monitorado ao CD sem internet.~~ Feito em 17/12, sem tipo novo no back (ver acima). Offline, a lista de CDs para escolher onde a carga ficou não aparece, porque não fica no aparelho; vale o CD de retorno da rota.
 - **Fila.**
   - Uma foto recusada derruba a conclusão inteira, incluindo assinatura e recebedor; a única saída é descartar. O online conclui sem a foto.
   - Não há nova tentativa por tempo enquanto o app está aberto e online. A fila espera uma mudança de rede, a volta ao primeiro plano ou uma ação nova. A faixa fica em "Enviando N ações…", e o motorista não vê o `lastError` do item travado.
