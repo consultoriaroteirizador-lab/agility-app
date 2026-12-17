@@ -4,6 +4,7 @@ import { FlatList, Image, Linking } from 'react-native';
 import { useQueryClient } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 
+
 import {
   ActivityIndicator,
   Box,
@@ -53,6 +54,7 @@ import { useGetTicketByChatId, useResolveByRequester } from '@/domain/agility/ti
 import { podeEncerrarComoSolicitante } from '@/domain/agility/ticket/utils/requesterResolve';
 import { KEY_CHATS, KEY_TICKETS } from '@/domain/queryKeys';
 import { useAuthCredentialsService } from '@/services';
+import { logDeFalha } from '@/services/network/logDeFalha';
 import { useToastService } from '@/services/Toast/useToast';
 import { measure } from '@/theme';
 
@@ -511,7 +513,7 @@ export default function SuporteChatPage() {
     onMessage: handleNewMessage,
     onChatClosed: handleChatClosed,
     onError: (error) => {
-      console.error('[SuporteChatPage] WebSocket error:', error);
+      logDeFalha('[SuporteChatPage] WebSocket error:', error);
     },
     // O operador leu nossas mensagens → marca como lidas (✓✓ azul)
     onMessagesRead: (data) => {

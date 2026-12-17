@@ -3,6 +3,7 @@ import { useEffect, useRef, useCallback, useState } from 'react';
 import type { Socket } from 'socket.io-client';
 
 import { useAuthCredentialsService } from '@/services';
+import { logDeFalha } from '@/services/network/logDeFalha';
 import { createAuthedSocket, socketBaseUrl, type AuthedSocket } from '@/services/socket/createAuthedSocket';
 
 import type { ChatMessage } from '../dto/types';
@@ -333,14 +334,14 @@ export function useChatWebSocket(options: UseChatWebSocketOptions = {}) {
         });
 
         socket.on('error', (error: { message: string }) => {
-            console.error('[useChatWebSocket] Error:', error);
+            logDeFalha('[useChatWebSocket] Error:', error?.message);
             if (onErrorRef.current) {
                 onErrorRef.current(new Error(error.message));
             }
         });
 
         socket.on('connect_error', (error) => {
-            console.error('[useChatWebSocket] Connection error:', error);
+            logDeFalha('[useChatWebSocket] Connection error:', error);
             connectingRef.current = false;
             if (onErrorRef.current) {
                 onErrorRef.current(error);

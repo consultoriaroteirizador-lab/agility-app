@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { AppState, AppStateStatus } from 'react-native';
 
-import { onlineManager, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
 
 import { useFindOneDriver } from '@/domain/agility/driver/useCase';
 import type { OfferPayload } from '@/domain/agility/offer/offerStore';
@@ -16,6 +16,7 @@ import { initializeGeofenceService, cleanupGeofenceService } from '@/services/ge
 import { useLocationTracking, updateBackgroundGeolocationAuth } from '@/services/location';
 import { initializeBackgroundGeolocation, cleanupBackgroundGeolocation, onAuthRefreshed, requestCurrentPosition } from '@/services/location/backgroundLocationService';
 import { shouldTrack } from '@/services/location/trackingGate';
+import { logDeFalha } from '@/services/network/logDeFalha';
 import { useOfferAlert } from '@/services/offer/OfferAlertProvider';
 import { recordCentralReview } from '@/services/offline/centralReview';
 import { useOutboxOwner } from '@/services/outbox/useOutboxSync';
@@ -123,7 +124,7 @@ export function LocationTrackingProvider({ children }: { children: React.ReactNo
     },
     onError: (error: Error) => {
       // Sem internet o socket falha a cada tentativa de reconectar: isso vai só para o log, não para o LogBox.
-      (onlineManager.isOnline() ? console.error : console.log)('[LocationTrackingProvider] Erro no WebSocket:', error.message);
+      logDeFalha('[LocationTrackingProvider] Erro no WebSocket:', error);
     },
   });
 

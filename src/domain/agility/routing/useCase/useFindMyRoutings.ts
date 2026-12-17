@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 
 import { KEY_ROUTINGS } from '@/domain/queryKeys'
+import { logDeFalha } from '@/services/network/logDeFalha'
 import { tentarDeNovoSeCaiuARede } from '@/services/network/queryRetry'
 
 import type { ListRoutingsRequest } from '../dto'
@@ -9,7 +10,7 @@ import { routingService } from '../routingService'
 const isDevelopment = __DEV__;
 
 export function useFindMyRoutings(params?: ListRoutingsRequest) {
-    const { data, isLoading, isError, error, refetch, isRefetching } = useQuery({
+    const { data, dataUpdatedAt, isLoading, isError, error, refetch, isRefetching } = useQuery({
         queryKey: [KEY_ROUTINGS, 'my-routings', params?.status],
         queryFn: async () => {
             if (isDevelopment) {
@@ -26,7 +27,7 @@ export function useFindMyRoutings(params?: ListRoutingsRequest) {
                 return result;
             } catch (err) {
                 if (isDevelopment) {
-                    console.error('[useFindMyRoutings] Erro ao buscar rotas:', err);
+                    logDeFalha('[useFindMyRoutings] Erro ao buscar rotas:', err);
                 }
                 throw err;
             }
@@ -56,5 +57,7 @@ export function useFindMyRoutings(params?: ListRoutingsRequest) {
         refetch,
         isRefetching,
         response: data,
+        /** Hora da última busca que deu certo (muda a cada busca, mesmo com a lista igual). */
+        dataUpdatedAt,
     }
 }

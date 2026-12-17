@@ -11,6 +11,7 @@ import type { Socket } from 'socket.io-client';
 
 import type { OfferPayload } from '@/domain/agility/offer/offerStore';
 import { useAuthCredentialsService } from '@/services/authCredentials/useAuthCredentialsService';
+import { logDeFalha } from '@/services/network/logDeFalha';
 import { createAuthedSocket, socketBaseUrl, type AuthedSocket } from '@/services/socket/createAuthedSocket';
 
 import type { DriverLocationUpdate } from '../types';
@@ -201,12 +202,12 @@ export function useTrackingWebSocket(options: TrackingWebSocketOptions = {}) {
     });
 
     socket.on('connect_error', (error) => {
-      console.error('[TrackingWebSocket] Erro de conexão:', error.message);
+      logDeFalha('[TrackingWebSocket] Erro de conexão:', error);
     });
 
     // Escutar erros
     socket.on('error', (error: { message: string }) => {
-      console.error('[TrackingWebSocket] Erro do servidor:', error.message);
+      logDeFalha('[TrackingWebSocket] Erro do servidor:', error?.message);
     });
 
     attach(socket);
