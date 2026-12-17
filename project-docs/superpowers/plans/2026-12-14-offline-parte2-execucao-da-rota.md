@@ -432,6 +432,14 @@ Migrations: `20261219120000_service_confirmation_code_sent_at` e `20261220120000
 
 Com `allowOfflineCheck` ligado, o servidor não distingue uma ação online de uma offline. Qualquer ação enviada pelo sync aceita código errado: ela é aplicada e fica marcada (`CODE_MISMATCH_OFFLINE`). Além disso, o "fato prevalece" alcança paradas removidas nos últimos 7 dias. Vale apertar algum dos dois? A opção vem desligada por empresa, então nada muda até alguém ligá-la.
 
+**Código: decidido em 17/12 (Daniel).**
+- **Online, código errado é recusado.** O app já faz assim: com rede, o código vai direto ao servidor, que confere na hora. Se há ação anterior da rota na fila, o app espera a fila sair (até 10 s) e só então envia; o código nunca vai para a fila por isso.
+- **Zona cinzenta fica como está (opção A).** O aparelho diz que tem rede, mas a chamada cai sem resposta do servidor (sinal fraco, 4G sem dados). Aí a ação vai para a fila, se a forma do código passar, e o servidor confere na sincronização, com alerta à central se não bater.
+- **Opção recusada (B):** barrar com "tente de novo". Prenderia o motorista na parada em área de sinal fraco, mesmo com o código certo.
+- **Limite aceito:** pelo sync, o servidor não sabe se o aparelho estava online, porque a hora da ação vem do app. Contra um app adulterado, a defesa é o alerta de `CODE_MISMATCH_OFFLINE` à central.
+
+A janela de 7 dias do "fato prevalece" continua em aberto.
+
 ### Backlog (minors adiados e fora do escopo)
 
 **Back (agility-services)**
@@ -522,7 +530,7 @@ Validação: `tsc` limpo; `jest` com 234 suítes e 2137 testes passando. Cada ta
 ### Em aberto
 
 - **"Abastecer" não abriu no aparelho.** A mensagem foi "PUSH abastecimento/index not handled by any navigator". O erro não se reproduz no `web:smoke`. Faltam os outros 3 logs do LogBox para investigar.
-- **Pergunta para o produto.** A pergunta sobre `allowOfflineCheck` e a janela de 7 dias do "fato prevalece" continua em aberto (ver a seção do back). Com rede e fila não vazia, o código também passa só pela checagem de forma, e o servidor confere no envio.
+- **Pergunta para o produto.** A pergunta sobre `allowOfflineCheck` e a janela de 7 dias do "fato prevalece" foi respondida em parte em 17/12: o código está decidido e a janela de 7 dias continua em aberto (ver a seção do back). Com rede e fila não vazia, o app espera a fila da rota antes de enviar o código (correção da revisão final, e4c456f): o código não passa só pela checagem de forma.
 
 ### Backlog do app (minors adiados)
 
