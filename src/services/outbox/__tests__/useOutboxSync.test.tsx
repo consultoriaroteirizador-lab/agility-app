@@ -1,11 +1,12 @@
 import React from 'react'
 
+import { onlineManager } from '@tanstack/react-query'
 import TestRenderer, { act } from 'react-test-renderer'
 
 import { drainOutbox } from '../drainOutbox'
 import { createMemoryOutboxStore } from '../memoryOutboxStore'
 import { requestOutboxDrain } from '../outboxEvents'
-import { useOutboxSync } from '../useOutboxSync'
+import { esperaDaTentativa, useOutboxSync } from '../useOutboxSync'
 
 jest.mock('../drainOutbox', () => ({ drainOutbox: jest.fn().mockResolvedValue({ sent: 0, failed: 0, stoppedOnNetwork: false }) }))
 jest.mock('../getOutboxStore', () => ({ getOutboxStore: jest.fn() }))
@@ -86,6 +87,114 @@ describe('useOutboxSync', () => {
 
     act(() => r.unmount())
     requestOutboxDrain()
+    expect(drain).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('nova tentativa depois de parar por rede', () => {
+  const PAROU = { sent: 0, failed: 0, stoppedOnNetwork: true }
+  const ENVIOU = { sent: 1, failed: 0, stoppedOnNetwork: false }
+  let r: TestRenderer.ReactTestRenderer | undefined
+
+  beforeEach(() => {
+    jest.useFakeTimers()
+    drain.mockReset()
+    mockAuth = as('t', 'a')
+  })
+  afterEach(() => {
+    if (r) act(() => r!.unmount())
+    r = undefined
+    onlineManager.setOnline(true)
+    jest.useRealTimers()
+    drain.mockReset().mockResolvedValue({ sent: 0, failed: 0, stoppedOnNetwork: false })
+  })
+
+  async function montar() {
+    await act(async () => {
+      r = TestRenderer.create(<Probe />)
+    })
+  }
+  /** Avança o relógio e deixa as promessas da drenagem resolverem. */
+  async function passar(ms: number) {
+    await act(async () => {
+      jest.advanceTimersByTime(ms)
+    })
+  }
+
+  it('as esperas crescem até 60 s e ficam em 60 s', () => {
+    expect([0, 1, 2, 3, 4, 5, 9].map(esperaDaTentativa)).toEqual([5000, 10000, 20000, 40000, 60000, 60000, 60000])
+  })
+
+  it('parou por rede com o aparelho online: tenta de novo sozinha, com espera crescente', async () => {
+    drain.mockResolvedValue(PAROU)
+    await montar()
+    expect(drain).toHaveBeenCalledTimes(1)
+
+    await passar(4_999)
+    expect(drain).toHaveBeenCalledTimes(1)
+    await passar(1)
+    expect(drain).toHaveBeenCalledTimes(2)
+
+    await passar(9_999)
+    expect(drain).toHaveBeenCalledTimes(2)
+    await passar(1)
+    expect(drain).toHaveBeenCalledTimes(3)
+  })
+
+  it('a fila esvaziou: para de agendar', async () => {
+    drain.mockResolvedValueOnce(PAROU).mockResolvedValue(ENVIOU)
+    await montar()
+    await passar(5_000)
+    expect(drain).toHaveBeenCalledTimes(2)
+
+    await passar(120_000)
+    expect(drain).toHaveBeenCalledTimes(2)
+  })
+
+  it('um envio passou antes de parar de novo: a espera volta para 5 s', async () => {
+    drain
+      .mockResolvedValueOnce(PAROU)
+      .mockResolvedValueOnce(PAROU)
+      .mockResolvedValueOnce({ sent: 2, failed: 0, stoppedOnNetwork: true })
+      .mockResolvedValue(PAROU)
+    await montar()
+    await passar(5_000)
+    await passar(10_000)
+    expect(drain).toHaveBeenCalledTimes(3)
+
+    await passar(5_000)
+    expect(drain).toHaveBeenCalledTimes(4)
+  })
+
+  it('sem rede: não agenda (quem drena é a rede voltando)', async () => {
+    onlineManager.setOnline(false)
+    drain.mockResolvedValue(PAROU)
+    await montar()
+    await passar(120_000)
+    expect(drain).toHaveBeenCalledTimes(1)
+  })
+
+  it('um pedido de drenagem durante a espera não deixa duas tentativas agendadas', async () => {
+    drain.mockResolvedValue(PAROU)
+    await montar()
+    await act(async () => {
+      requestOutboxDrain()
+    })
+    expect(drain).toHaveBeenCalledTimes(2)
+
+    // A drenagem pedida conta como tentativa: a próxima espera já é de 10 s, e só uma fica agendada.
+    await passar(5_000)
+    expect(drain).toHaveBeenCalledTimes(2)
+    await passar(5_000)
+    expect(drain).toHaveBeenCalledTimes(3)
+  })
+
+  it('saiu da sessão: a tentativa agendada não dispara', async () => {
+    drain.mockResolvedValue(PAROU)
+    await montar()
+    act(() => r!.unmount())
+    r = undefined
+    await passar(120_000)
     expect(drain).toHaveBeenCalledTimes(1)
   })
 })
