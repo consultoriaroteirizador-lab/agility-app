@@ -19,6 +19,12 @@ export const KEY_TEAMS = 'teams'
 export const KEY_FUEL_ENTRIES = 'fuel-entries'
 
 /**
+ * Rotas atribuídas e em andamento do motorista (`useFindMyActiveRoutings`). A pré-carga offline e a persistência
+ * gravam exatamente esta; a lista completa (`[KEY_ROUTINGS, 'my-routings', undefined]`) é só do Histórico.
+ */
+export const MY_ACTIVE_ROUTINGS_KEY = [KEY_ROUTINGS, 'my-routings', 'ACTIVE'] as const
+
+/**
  * Chaves invalidadas a cada push recebido ou tocado (ver `NotificationContext`).
  * Invalidar só refaz as queries com observador ativo, então o custo é baixo.
  *

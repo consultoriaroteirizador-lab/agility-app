@@ -7,6 +7,7 @@ import {
   KEY_OCCURRENCE_REASONS,
   KEY_ROUTINGS,
   KEY_SERVICES,
+  MY_ACTIVE_ROUTINGS_KEY,
 } from '@/domain/queryKeys'
 
 /**
@@ -40,7 +41,8 @@ export const NOT_AN_ID: ReadonlySet<string> = new Set([
  * Casa por prefixo posicional, como o `queryKey` do React Query.
  */
 export const ROUTE_OFFLINE_KEY_PREFIXES: readonly (readonly unknown[])[] = [
-  [KEY_ROUTINGS, 'my-routings'],
+  // Só a lista de rotas ativas: o histórico inteiro (centenas de rotas) não serve para rodar a rota sem sinal.
+  MY_ACTIVE_ROUTINGS_KEY,
   [KEY_ROUTINGS, ANY],
   [KEY_ROUTINGS, 'map-data'],
   [KEY_ROUTINGS, 'pending-returns'],

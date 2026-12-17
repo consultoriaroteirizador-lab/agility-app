@@ -5,7 +5,7 @@ import { useFocusEffect, useRouter } from 'expo-router';
 
 import { useFindOneDriver, useUpdateDriver } from '@/domain/agility/driver/useCase';
 import { RoutingStatus } from '@/domain/agility/routing/dto/types';
-import { useFindMyRoutings } from '@/domain/agility/routing/useCase';
+import { useFindMyActiveRoutings } from '@/domain/agility/routing/useCase';
 import { KEY_DRIVER } from '@/domain/queryKeys';
 import { useAuthCredentialsService } from '@/services';
 import { resolveDisplayedAvailability } from '@/services/location/trackingGate';
@@ -72,7 +72,7 @@ function useDriverAvailability() {
 }
 
 function useRoutesList() {
-    const { routings, response, dataUpdatedAt, isLoading: isLoadingQuery, isError: falhouABusca, refetch } = useFindMyRoutings();
+    const { routings, response, dataUpdatedAt, isLoading: isLoadingQuery, isError: falhouABusca, refetch } = useFindMyActiveRoutings();
     // Uma atualização que falha não apaga a lista que já está na tela (ex.: a rede caiu com a busca no ar).
     const isError = falhouABusca && !response;
     // Restaurando o cache do disco a query fica parada (sem busca, sem dado): sem isto a tela mostra "sem rotas".

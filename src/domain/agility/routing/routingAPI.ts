@@ -63,17 +63,10 @@ async function findInProgress(): Promise<BaseResponse<RoutingResponse[]>> {
 }
 
 async function findMyRoutings(params: ListRoutingsRequest = {}): Promise<BaseResponse<RoutingResponse[]>> {
-    if (__DEV__) {
-        console.log('[routingAPI.findMyRoutings] Chamando API com params:', params);
-    }
+    const status = params.statuses?.length ? params.statuses.join(',') : params.status
     const { data } = await apiAgility.get<BaseResponse<RoutingResponse[]>>('/routings/my-routings', {
-        params: {
-            ...(params.status && { status: params.status }),
-        },
+        params: status ? { status } : {},
     });
-    if (__DEV__) {
-        console.log('[routingAPI.findMyRoutings] Resposta:', data?.success, 'Result é array?', Array.isArray(data?.result));
-    }
     return data;
 }
 

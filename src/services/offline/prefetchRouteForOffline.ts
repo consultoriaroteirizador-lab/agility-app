@@ -5,9 +5,10 @@ import { formGroupService } from '@/domain/agility/form-group/formGroupService'
 import { fuelEntryAPI } from '@/domain/agility/fuelEntry/fuelEntryAPI'
 import { orderOccurrenceReasonService } from '@/domain/agility/order-occurrence-reason/orderOccurrenceReasonService'
 import { routingService } from '@/domain/agility/routing/routingService'
+import { findMyActiveRoutings } from '@/domain/agility/routing/useCase/useFindMyRoutings'
 import { lineRoute } from '@/domain/agility/service/serviceLines'
 import { serviceService } from '@/domain/agility/service/serviceService'
-import { KEY_DRIVER, KEY_FORM_GROUPS, KEY_OCCURRENCE_REASONS, KEY_ROUTINGS, KEY_SERVICES } from '@/domain/queryKeys'
+import { KEY_DRIVER, KEY_FORM_GROUPS, KEY_OCCURRENCE_REASONS, KEY_ROUTINGS, KEY_SERVICES, MY_ACTIVE_ROUTINGS_KEY } from '@/domain/queryKeys'
 import { tentarDeNovoSeCaiuARede } from '@/services/network/queryRetry'
 import { saveFuelContextMirror } from '@/services/storage/fuelContextStorage'
 import { saveOccurrenceReasonsMirror } from '@/services/storage/occurrenceReasonsStorage'
@@ -74,7 +75,7 @@ export async function prefetchRouteForOffline(
         const res = await fetch([KEY_SERVICES, 'routing', routingId], () => serviceService.findByRoutingId(routingId))
         services = res?.result ?? []
       },
-      () => fetch([KEY_ROUTINGS, 'my-routings', undefined], () => routingService.findMyRoutings(undefined)),
+      () => fetch(MY_ACTIVE_ROUTINGS_KEY, findMyActiveRoutings),
       async () => {
         const res = await fetch([KEY_ROUTINGS, routingId], () => routingService.findById(routingId))
         // O formulário pré-rota pendente, na chave do useFindFormGroup da tela: sem ele, a rota não começa offline.

@@ -22,7 +22,7 @@ jest.mock('@/domain/agility/driver/useCase', () => ({
     useUpdateDriver: () => ({ updateDriver: jest.fn(), isLoading: false }),
 }));
 jest.mock('@/domain/agility/routing/useCase', () => ({
-    useFindMyRoutings: () => ({ routings: mockRoutings, dataUpdatedAt: mockUpdatedAt, isLoading: false, isError: false, refetch: mockRefetch }),
+    useFindMyActiveRoutings: () => ({ routings: mockRoutings, dataUpdatedAt: mockUpdatedAt, isLoading: false, isError: false, refetch: mockRefetch }),
 }));
 jest.mock('@/services', () => ({ useAuthCredentialsService: () => ({ userAuth: { driverId: 'd1' } }) }));
 jest.mock('@/services/offline/prefetchRoutesOfTheDay', () => ({ prefetchRoutesOfTheDay: (...a: unknown[]) => mockPrefetchDoDia(...a) }));

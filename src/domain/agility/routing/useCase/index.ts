@@ -1,5 +1,5 @@
 export { useFindAllRoutings } from './useFindAllRoutings'
-export { useFindMyRoutings } from './useFindMyRoutings'
+export { useFindMyRoutings, useFindMyActiveRoutings } from './useFindMyRoutings'
 export { useFindPendingRoutings } from './useFindPendingRoutings'
 export { useFindBroadcastingRoutings } from './useFindBroadcastingRoutings'
 export { useFindInProgressRoutings } from './useFindInProgressRoutings'
