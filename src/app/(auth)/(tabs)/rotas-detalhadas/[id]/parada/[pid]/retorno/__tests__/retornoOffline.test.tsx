@@ -1,6 +1,7 @@
 /**
- * Task 11: o retorno ao CD ainda não tem tipo na fila offline. Sem rede, "Concluir retorno" avisa
- * "Disponível só com internet." e não chama a API; online segue igual, com um aviso só quando falha.
+ * O retorno ao CD na fila: sem rede, com ação da rota ainda esperando envio, ou quando a chamada cai por rede, a
+ * conclusão do retorno vai para a fila (`SERVICE_COMPLETION`) e o fechamento da rota logo atrás
+ * (`ROUTING_COMPLETE`). O motorista nunca fica preso esperando a fila. Online e com a fila vazia, segue igual.
  */
 import React from 'react';
 
@@ -31,7 +32,13 @@ jest.mock('@/components', () => {
 });
 jest.mock('@/components/Button/ButtonBack', () => ({ ButtonBack: () => null }));
 jest.mock('@/components/Icon/Icon', () => ({ Icon: () => null }));
-jest.mock('@/components/MultiPhotoPicker', () => ({ MultiPhotoPicker: () => null }));
+let mockOnPhotosChange: ((fotos: { uri: string }[]) => void) | undefined;
+jest.mock('@/components/MultiPhotoPicker', () => ({
+    MultiPhotoPicker: (props: { onPhotosChange: (fotos: { uri: string }[]) => void }) => {
+        mockOnPhotosChange = props.onPhotosChange;
+        return null;
+    },
+}));
 jest.mock('@/theme', () => ({ measure: { m20: 20 } }));
 jest.mock('expo-image-picker', () => ({ MediaTypeOptions: { Images: 'Images' } }));
 const mockRouter = { back: jest.fn(), replace: jest.fn() };
@@ -52,8 +59,12 @@ jest.mock('@/domain/agility/service/serviceUploadUtils', () => ({
 }));
 
 const mockCompleteRouting = jest.fn();
+let mockRoutingOptions: { onError?: (e: unknown) => void } = {};
 jest.mock('@/domain/agility/routing/useCase', () => ({
-    useCompleteRouting: () => ({ completeRouting: mockCompleteRouting, isLoading: false }),
+    useCompleteRouting: (opts: typeof mockRoutingOptions) => {
+        mockRoutingOptions = opts ?? {};
+        return { completeRouting: mockCompleteRouting, isLoading: false };
+    },
     useFindOneRouting: () => ({ routing: { id: 'rota-1' } }),
     useGetRoutingMapData: () => ({ mapData: null, services: [] }),
     usePendingReturns: () => ({ pendentes: [] }),
@@ -78,12 +89,16 @@ jest.mock('../../_hooks', () => ({
 }));
 
 const mockVaiParaAFila = jest.fn((_routingId?: string | null) => false);
-const mockEsperarFila = jest.fn(async (_routingId: string) => true);
 jest.mock('@/services/offline/runOrQueue', () => ({
     ...jest.requireActual('@/services/offline/runOrQueue'),
     vaiParaAFila: (id?: string | null) => mockVaiParaAFila(id),
-    esperarFilaDaRota: (id: string) => mockEsperarFila(id),
 }));
+const mockQueue = jest.fn(async (_input: Record<string, unknown>) => undefined);
+jest.mock('@/services/offline/useQueueRouteAction', () => ({
+    useQueueRouteAction: () => (input: Record<string, unknown>) => mockQueue(input),
+}));
+
+const ERRO_DE_REDE = { success: false, error: { code: 'AU-000', message: 'Sem conexão' } };
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const RetornoScreen = require('../index').default;
@@ -91,7 +106,7 @@ const RetornoScreen = require('../index').default;
 const BOTAO = 'Concluir retorno e finalizar rota';
 let queryClient: QueryClient;
 
-async function concluir() {
+async function concluir(fotos: { uri: string }[] = []) {
     await act(async () => {
         TestRenderer.create(
             <QueryClientProvider client={queryClient}>
@@ -99,6 +114,7 @@ async function concluir() {
             </QueryClientProvider>,
         );
     });
+    if (fotos.length > 0) await act(async () => mockOnPhotosChange?.(fotos));
     await act(async () => {
         await mockButtons[BOTAO].onPress?.();
     });
@@ -113,18 +129,35 @@ afterEach(() => {
     queryClient.clear();
     jest.clearAllMocks();
     mockVaiParaAFila.mockReturnValue(false);
-    mockEsperarFila.mockResolvedValue(true);
+    mockQueue.mockResolvedValue(undefined);
 });
 
-it('sem rede: avisa "Disponível só com internet." e não chama a API', async () => {
-    onlineManager.setOnline(false);
+/** As ações que foram para a fila, só tipo e parada, na ordem. */
+const naFila = () => mockQueue.mock.calls.map(([i]) => ({ kind: i.kind, serviceId: i.serviceId }));
 
-    await concluir();
+it('sem rede: o retorno e o fechamento da rota vão para a fila, sem chamar a API', async () => {
+    mockVaiParaAFila.mockReturnValue(true);
 
-    expect(mockShowToast).toHaveBeenCalledWith({ message: 'Disponível só com internet.', type: 'error' });
-    expect(mockCompleteAsync).not.toHaveBeenCalled();
+    await concluir([{ uri: 'file:///cache/carga.jpg' }]);
+
+    expect(naFila()).toEqual([
+        { kind: 'SERVICE_COMPLETION', serviceId: 'retorno-1' },
+        { kind: 'ROUTING_COMPLETE', serviceId: undefined },
+    ]);
+    const retorno = mockQueue.mock.calls[0][0];
+    expect(retorno).toMatchObject({
+        routingId: 'rota-1',
+        payload: { returnChecklist: [] },
+        localFiles: [{ field: 'photoProof', uris: ['file:///cache/carga.jpg'] }],
+    });
+    // A mesma hora do toque nas duas ações.
+    expect(retorno.occurredAt).toEqual(expect.any(String));
+    expect(mockQueue.mock.calls[1][0].occurredAt).toBe(retorno.occurredAt);
     expect(mockUpload).not.toHaveBeenCalled();
+    expect(mockCompleteAsync).not.toHaveBeenCalled();
     expect(mockCompleteRouting).not.toHaveBeenCalled();
+    expect(mockRouter.replace).toHaveBeenCalledWith('/(auth)/(tabs)');
+    expect(mockShowToast).not.toHaveBeenCalled();
 });
 
 it('online: conclui o retorno e finaliza a rota, como hoje', async () => {
@@ -151,29 +184,54 @@ it('online, a conclusão falha: o aviso sai uma vez só', async () => {
     expect(mockShowToast).toHaveBeenCalledWith({ message: 'Não foi possível concluir o retorno. Tente novamente.', type: 'error' });
 });
 
-it('online com ação da rota ainda na fila: espera a fila sair e só então conclui', async () => {
+it('online com ação da rota ainda na fila: entra na fila atrás dela, sem travar o motorista', async () => {
     mockVaiParaAFila.mockReturnValue(true);
-    mockEsperarFila.mockResolvedValue(true);
+
+    await concluir();
+
+    expect(naFila()).toEqual([
+        { kind: 'SERVICE_COMPLETION', serviceId: 'retorno-1' },
+        { kind: 'ROUTING_COMPLETE', serviceId: undefined },
+    ]);
+    expect(mockCompleteAsync).not.toHaveBeenCalled();
+    expect(mockShowToast).not.toHaveBeenCalled();
+    expect(mockRouter.replace).toHaveBeenCalledWith('/(auth)/(tabs)');
+});
+
+it('online, a conclusão cai por rede: o retorno vai para a fila com as fotos do aparelho', async () => {
+    mockUpload.mockRejectedValue(ERRO_DE_REDE);
+
+    await concluir([{ uri: 'file:///cache/carga.jpg' }]);
+
+    expect(naFila()).toEqual([
+        { kind: 'SERVICE_COMPLETION', serviceId: 'retorno-1' },
+        { kind: 'ROUTING_COMPLETE', serviceId: undefined },
+    ]);
+    expect(mockQueue.mock.calls[0][0]).toMatchObject({ localFiles: [{ field: 'photoProof', uris: ['file:///cache/carga.jpg'] }] });
+    expect(mockCompleteAsync).not.toHaveBeenCalled();
+    expect(mockShowToast).not.toHaveBeenCalled();
+});
+
+it('online, o retorno conclui e o fechamento da rota cai por rede: só o fechamento vai para a fila', async () => {
     mockCompleteAsync.mockResolvedValue({});
 
     await concluir();
+    await act(async () => {
+        mockRoutingOptions.onError?.(ERRO_DE_REDE);
+    });
 
-    expect(mockEsperarFila).toHaveBeenCalledWith('rota-1');
-    expect(mockCompleteAsync).toHaveBeenCalledWith(expect.objectContaining({ id: 'retorno-1' }));
-    expect(mockCompleteRouting).toHaveBeenCalledWith('rota-1');
+    expect(mockCompleteAsync).toHaveBeenCalledTimes(1);
+    expect(naFila()).toEqual([{ kind: 'ROUTING_COMPLETE', serviceId: undefined }]);
+    expect(mockRouter.replace).toHaveBeenCalledWith('/(auth)/(tabs)');
+    expect(mockShowToast).not.toHaveBeenCalled();
 });
 
-it('online com a fila da rota ainda pendente depois da espera: avisa e não passa na frente', async () => {
+it('não consegue guardar na fila: avisa e não sai da tela', async () => {
     mockVaiParaAFila.mockReturnValue(true);
-    mockEsperarFila.mockResolvedValue(false);
+    mockQueue.mockRejectedValue(new Error('disco cheio'));
 
     await concluir();
 
-    expect(mockShowToast).toHaveBeenCalledWith({
-        message: 'Ainda enviando o que você fez antes nesta rota. Tente de novo em instantes.',
-        type: 'error',
-    });
-    expect(mockUpload).not.toHaveBeenCalled();
-    expect(mockCompleteAsync).not.toHaveBeenCalled();
-    expect(mockCompleteRouting).not.toHaveBeenCalled();
+    expect(mockShowToast).toHaveBeenCalledWith({ message: 'Não foi possível concluir o retorno. Tente novamente.', type: 'error' });
+    expect(mockRouter.replace).not.toHaveBeenCalled();
 });
