@@ -77,6 +77,14 @@ jest.mock('../../_hooks', () => ({
     useUserLocation: () => ({ userLocation: null }),
 }));
 
+const mockVaiParaAFila = jest.fn((_routingId?: string | null) => false);
+const mockEsperarFila = jest.fn(async (_routingId: string) => true);
+jest.mock('@/services/offline/runOrQueue', () => ({
+    ...jest.requireActual('@/services/offline/runOrQueue'),
+    vaiParaAFila: (id?: string | null) => mockVaiParaAFila(id),
+    esperarFilaDaRota: (id: string) => mockEsperarFila(id),
+}));
+
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const RetornoScreen = require('../index').default;
 
@@ -104,6 +112,8 @@ afterEach(() => {
     onlineManager.setOnline(true);
     queryClient.clear();
     jest.clearAllMocks();
+    mockVaiParaAFila.mockReturnValue(false);
+    mockEsperarFila.mockResolvedValue(true);
 });
 
 it('sem rede: avisa "Disponível só com internet." e não chama a API', async () => {
@@ -139,4 +149,31 @@ it('online, a conclusão falha: o aviso sai uma vez só', async () => {
 
     expect(mockShowToast).toHaveBeenCalledTimes(1);
     expect(mockShowToast).toHaveBeenCalledWith({ message: 'Não foi possível concluir o retorno. Tente novamente.', type: 'error' });
+});
+
+it('online com ação da rota ainda na fila: espera a fila sair e só então conclui', async () => {
+    mockVaiParaAFila.mockReturnValue(true);
+    mockEsperarFila.mockResolvedValue(true);
+    mockCompleteAsync.mockResolvedValue({});
+
+    await concluir();
+
+    expect(mockEsperarFila).toHaveBeenCalledWith('rota-1');
+    expect(mockCompleteAsync).toHaveBeenCalledWith(expect.objectContaining({ id: 'retorno-1' }));
+    expect(mockCompleteRouting).toHaveBeenCalledWith('rota-1');
+});
+
+it('online com a fila da rota ainda pendente depois da espera: avisa e não passa na frente', async () => {
+    mockVaiParaAFila.mockReturnValue(true);
+    mockEsperarFila.mockResolvedValue(false);
+
+    await concluir();
+
+    expect(mockShowToast).toHaveBeenCalledWith({
+        message: 'Ainda enviando o que você fez antes nesta rota. Tente de novo em instantes.',
+        type: 'error',
+    });
+    expect(mockUpload).not.toHaveBeenCalled();
+    expect(mockCompleteAsync).not.toHaveBeenCalled();
+    expect(mockCompleteRouting).not.toHaveBeenCalled();
 });

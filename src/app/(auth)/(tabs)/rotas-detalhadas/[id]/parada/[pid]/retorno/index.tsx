@@ -17,7 +17,7 @@ import { useRouteDirections } from '@/domain/ors/useRouteDirections';
 import { KEY_ROUTINGS, KEY_SERVICES } from '@/domain/queryKeys';
 import { formatHHmm } from '@/functions';
 import { getCurrentCoords } from '@/services/location/getCurrentCoords';
-import { avisarSeSemInternet } from '@/services/offline/runOrQueue';
+import { AINDA_ENVIANDO, avisarSeSemInternet, esperarFilaDaRota, vaiParaAFila } from '@/services/offline/runOrQueue';
 import { useToastService } from '@/services/Toast/useToast';
 import { measure } from '@/theme';
 
@@ -236,6 +236,13 @@ function RetornoContent() {
     // O retorno ao CD ainda não tem tipo na fila offline: sem rede avisa e não chama a API.
     if (avisarSeSemInternet(showToast)) return;
     setSubmitting(true);
+    // Ação desta rota ainda na fila (feita sem rede): concluir online agora passaria na frente dela, e o
+    // back fecharia a rota sem aquela parada. Espera a fila sair (até 10 s) e nunca passa na frente.
+    if (vaiParaAFila(routeId) && !(await esperarFilaDaRota(routeId))) {
+      setSubmitting(false);
+      if (!avisarSeSemInternet(showToast)) showToast({ message: AINDA_ENVIANDO, type: 'error' });
+      return;
+    }
     try {
       const returnChecklist = montarReturnChecklist({
         items,
