@@ -39,6 +39,8 @@ const SENSITIVE_KEYS = new Set([
   'refreshtoken',
   'access_token',
   'refresh_token',
+  'idtoken',
+  'id_token',
   'token',
   'authorization',
   'x-api-key',
@@ -59,10 +61,18 @@ export function isSensitiveKey(key: string): boolean {
 }
 
 /**
+ * Formato de JWT: três partes base64url separadas por ponto, e o cabeçalho JSON
+ * codificado sempre começa com `eyJ`. Segunda tranca, além da lista de chaves:
+ * o `id_token` vazou porque a lista não o tinha, e um campo novo vazaria igual.
+ */
+const JWT_SHAPE = /^eyJ[\w-]+\.[\w-]+\.[\w-]*$/;
+
+/**
  * Troca o valor de campo sensível por `***`. Recursivo porque o corpo do login e
  * o do refresh aninham os tokens dentro de `result`.
  */
 export function redact(value: unknown, depth = 0): unknown {
+  if (typeof value === 'string') return JWT_SHAPE.test(value) ? '***' : value;
   if (depth > 4 || value === null || typeof value !== 'object') return value;
   if (Array.isArray(value)) return value.map((item) => redact(item, depth + 1));
 

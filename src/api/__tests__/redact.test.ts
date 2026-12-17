@@ -25,6 +25,8 @@ describe('isSensitiveKey', () => {
         'refresh_token',
         'accessToken',
         'refreshToken',
+        'id_token',
+        'idToken',
         'authorization',
         'x-api-key',
         'pickupCode',
@@ -65,6 +67,31 @@ describe('redact', () => {
         ).toEqual({
             success: true,
             result: { access_token: '***', refresh_token: '***', expires_in: 300 },
+        })
+    })
+
+    it('esconde o id_token da resposta do refresh', () => {
+        // Visto no log do Metro em 17/12/2026: access e refresh saíam como `***`,
+        // o id_token ia inteiro.
+        expect(
+            redact({ result: { access_token: 'a', expires_in: 900, id_token: 'eyJh.eyJz.sig' } })
+        ).toEqual({ result: { access_token: '***', expires_in: 900, id_token: '***' } })
+    })
+
+    it('esconde valor com formato de JWT mesmo em campo que não está na lista', () => {
+        const jwt = 'eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiIxIn0.c2lnbmF0dXJh'
+        expect(redact({ sessionState: jwt, nested: { qualquerNome: jwt }, lista: [jwt] })).toEqual({
+            sessionState: '***',
+            nested: { qualquerNome: '***' },
+            lista: ['***'],
+        })
+    })
+
+    it('não confunde texto comum com JWT', () => {
+        expect(redact({ nome: 'eyJ sem pontos', url: 'https://a.b/c', versao: '1.2.3' })).toEqual({
+            nome: 'eyJ sem pontos',
+            url: 'https://a.b/c',
+            versao: '1.2.3',
         })
     })
 
