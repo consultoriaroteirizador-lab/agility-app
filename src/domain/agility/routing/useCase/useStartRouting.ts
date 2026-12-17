@@ -16,6 +16,15 @@ export function useStartRouting(options?: MutationOptions<BaseResponse<RoutingRe
             // A tela da rota lê `[KEY_ROUTINGS, id]`, que a tela da oferta deixa em cache como
             // ASSIGNED (fresco por 5 min): sem invalidar, a parada não abre até recarregar o app.
             // O prefixo inteiro também refaz as listas, que mostram o status da rota.
+            // Antes da busca nova voltar, a tela já lê o status que o start devolveu: sem isto o
+            // "Iniciar Rota" reaparecia habilitado nesse intervalo, e o segundo toque dava erro.
+            // O start não traz as paradas: as do cache ficam.
+            const iniciada = data?.result
+            if (iniciada?.id) {
+                queryClient.setQueryData<BaseResponse<RoutingResponse>>([KEY_ROUTINGS, iniciada.id], (atual) =>
+                    atual?.result ? { ...atual, result: { ...atual.result, ...iniciada } } : atual,
+                )
+            }
             void queryClient.invalidateQueries({ queryKey: [KEY_ROUTINGS] })
             await options?.onSuccess?.(data)
         },
