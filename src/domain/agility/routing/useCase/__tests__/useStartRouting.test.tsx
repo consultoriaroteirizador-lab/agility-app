@@ -52,3 +52,42 @@ it('no sucesso, invalida a rota e as listas de rotas antes do onSuccess de quem 
     act(() => tree.unmount());
     queryClient.clear();
 });
+
+// Conferência de 16/12/2026: entre o fim da mutation e a volta da busca invalidada, a tela da rota
+// ainda lia ASSIGNED e mostrava "Iniciar Rota" de novo, habilitado; o segundo toque dava erro.
+it('no sucesso, grava na rota em cache o status que o start devolveu, sem perder as paradas', async () => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } });
+    const paradas = [{ id: 's1' }];
+    queryClient.setQueryData([KEY_ROUTINGS, 'rota-1'], {
+        success: true,
+        result: { id: 'rota-1', status: 'ASSIGNED', isAssigned: true, isInProgress: false, services: paradas },
+    });
+
+    function Probe() {
+        useStartRouting();
+        return null;
+    }
+    let tree!: TestRenderer.ReactTestRenderer;
+    act(() => {
+        tree = TestRenderer.create(
+            <QueryClientProvider client={queryClient}>
+                <Probe />
+            </QueryClientProvider>,
+        );
+    });
+
+    // O start devolve a rota sem a lista de paradas.
+    await act(async () => {
+        await mockConfig.onSuccess?.({
+            success: true,
+            result: { id: 'rota-1', status: 'IN_PROGRESS', isAssigned: false, isInProgress: true },
+        });
+    });
+
+    const cached = queryClient.getQueryData<{ result: Record<string, unknown> }>([KEY_ROUTINGS, 'rota-1']);
+    expect(cached?.result).toMatchObject({ status: 'IN_PROGRESS', isAssigned: false, isInProgress: true });
+    expect(cached?.result.services).toBe(paradas);
+
+    act(() => tree.unmount());
+    queryClient.clear();
+});
