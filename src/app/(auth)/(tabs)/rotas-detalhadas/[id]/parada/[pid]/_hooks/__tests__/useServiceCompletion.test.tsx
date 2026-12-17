@@ -778,6 +778,42 @@ describe('useServiceCompletion — sem internet a conclusão vai para a fila (Ta
         }
     });
 
+    it('online com a fila da rota pendente e uma foto ainda subindo: não trava em "Aguarde o upload", vai do aparelho pela fila', async () => {
+        trackPendingRouteAction(queryClient, 'fila-1', { kind: 'SERVICE_START', routingId: 'rota-1', serviceId: 'service-0' });
+        try {
+            const ctx = makeParadaContext({
+                ...COMPLETO,
+                signature: 'services/assinatura.png',
+                photos: [{ uri: 'file://subindo.jpg', __localUri: 'file://subindo.jpg', __uploadStatus: 'uploading' }],
+            });
+            await finalizar(ctx);
+            expect(mockShowToast).not.toHaveBeenCalledWith(expect.objectContaining({ message: 'Aguarde o upload das fotos terminar antes de finalizar.' }));
+            expect(mockEnqueue).toHaveBeenCalledWith(
+                queryClient,
+                expect.objectContaining({
+                    kind: 'SERVICE_COMPLETION',
+                    localFiles: [{ field: 'photoProof', uris: ['file://subindo.jpg'] }],
+                }),
+                'tenant-1:driver-1',
+            );
+            expect(ctx.setShowSuccess).toHaveBeenCalledWith(true);
+        } finally {
+            settleRouteAction(queryClient, 'fila-1');
+        }
+    });
+
+    it('online com a fila vazia e uma foto ainda subindo: continua esperando o upload', async () => {
+        const ctx = makeParadaContext({
+            ...COMPLETO,
+            signature: 'services/assinatura.png',
+            photos: [{ uri: 'file://subindo.jpg', __localUri: 'file://subindo.jpg', __uploadStatus: 'uploading' }],
+        });
+        await finalizar(ctx);
+        expect(mockShowToast).toHaveBeenCalledWith({ message: 'Aguarde o upload das fotos terminar antes de finalizar.', type: 'error' });
+        expect(mockEnqueue).not.toHaveBeenCalled();
+        expect(mockCompleteServiceWithDetailsAsync).not.toHaveBeenCalled();
+    });
+
     it('a conclusão cai por rede depois do timeout: a hora do fato é a do toque em "Finalizar"', async () => {
         jest.useFakeTimers({ now: new Date('2026-12-16T12:00:00.000Z'), doNotFake: ['setTimeout', 'setImmediate', 'nextTick', 'queueMicrotask', 'setInterval'] });
         try {

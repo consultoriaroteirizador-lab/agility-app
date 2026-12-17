@@ -52,6 +52,12 @@ jest.mock('expo-image-picker', () => ({}));
 const mockEnqueue = jest.fn();
 jest.mock('@/services/offline/routeActions', () => ({ enqueueRouteAction: (...a: unknown[]) => mockEnqueue(...a) }));
 jest.mock('@/services/outbox/useOutboxSync', () => ({ useOutboxOwner: () => 'tenant-1:driver-1' }));
+// Ação anterior desta rota ainda na fila (o resto do módulo é o real).
+let mockFilaDaRota = false;
+jest.mock('@/services/offline/runOrQueue', () => {
+    const real = jest.requireActual('@/services/offline/runOrQueue');
+    return { ...real, vaiParaAFila: (id?: string | null) => mockFilaDaRota || real.vaiParaAFila(id) };
+});
 
 const semRede = { error: { code: 'AU-000' } };
 const linha = { id: 'l1', name: 'Caixa', quantity: 1, direction: 'DELIVERY', status: 'PENDING' };
@@ -87,6 +93,7 @@ describe('ParadaContext sem rede (Task 11)', () => {
     });
     afterEach(() => {
         onlineManager.setOnline(true);
+        mockFilaDaRota = false;
         if (tree) act(() => tree!.unmount());
         tree = undefined;
         client.clear();
@@ -209,6 +216,19 @@ describe('ParadaContext sem rede (Task 11)', () => {
         await act(async () => {});
 
         expect(mockUpload).toHaveBeenCalledTimes(1);
+        expect((ctx.photos[0] as { __uploadStatus?: string }).__uploadStatus).toBe('offline');
+    });
+
+    it('online com ação da rota ainda na fila: a foto nova não sobe agora e fica no aparelho para a fila', async () => {
+        await montar();
+        mockFilaDaRota = true;
+
+        await act(async () => {
+            ctx.setPhotos([{ uri: 'file:///fotos/c.jpg', width: 1, height: 1 }]);
+        });
+        await act(async () => {});
+
+        expect(mockUpload).not.toHaveBeenCalled();
         expect((ctx.photos[0] as { __uploadStatus?: string }).__uploadStatus).toBe('offline');
     });
 });
