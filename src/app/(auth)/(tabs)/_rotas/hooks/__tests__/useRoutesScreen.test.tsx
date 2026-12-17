@@ -10,6 +10,9 @@ import TestRenderer, { act } from 'react-test-renderer';
 import { useRoutesScreen } from '../useRoutesScreen';
 
 const mockRefetch = jest.fn();
+const mockPrefetchDoDia = jest.fn().mockResolvedValue(undefined);
+let mockRoutings: { id: string }[] = [];
+let mockUpdatedAt = 0;
 jest.mock('expo-router', () => ({
     useRouter: () => ({ push: jest.fn() }),
     useFocusEffect: jest.fn(),
@@ -19,9 +22,11 @@ jest.mock('@/domain/agility/driver/useCase', () => ({
     useUpdateDriver: () => ({ updateDriver: jest.fn(), isLoading: false }),
 }));
 jest.mock('@/domain/agility/routing/useCase', () => ({
-    useFindMyRoutings: () => ({ routings: [], isLoading: false, isError: false, refetch: mockRefetch }),
+    useFindMyRoutings: () => ({ routings: mockRoutings, dataUpdatedAt: mockUpdatedAt, isLoading: false, isError: false, refetch: mockRefetch }),
 }));
 jest.mock('@/services', () => ({ useAuthCredentialsService: () => ({ userAuth: { driverId: 'd1' } }) }));
+jest.mock('@/services/offline/prefetchRoutesOfTheDay', () => ({ prefetchRoutesOfTheDay: (...a: unknown[]) => mockPrefetchDoDia(...a) }));
+jest.mock('@/services/outbox/useOutboxSync', () => ({ useOutboxOwner: () => 'dono' }));
 jest.mock('@/services/location/trackingGate', () => ({ resolveDisplayedAvailability: (a: boolean) => a }));
 jest.mock('../useRoutesModals', () => ({
     useRoutesModals: () => ({ unavailablePopup: false, openRoute: jest.fn(), closeUnavailablePopup: jest.fn() }),
@@ -46,7 +51,12 @@ function render() {
     return tree;
 }
 
-afterEach(() => onlineManager.setOnline(true));
+afterEach(() => {
+    onlineManager.setOnline(true);
+    mockRoutings = [];
+    mockUpdatedAt = 0;
+    mockPrefetchDoDia.mockClear();
+});
 
 it('sem rede o pull-to-refresh não fica preso esperando um refetch pausado', async () => {
     onlineManager.setOnline(false);
@@ -92,5 +102,21 @@ it('enquanto o cache do disco é restaurado a lista conta como carregando (não 
         );
     });
     expect(hook.isLoading).toBe(true);
+    act(() => tree.unmount());
+});
+
+it('cada busca da lista que dá certo guarda as rotas do dia no aparelho, sem abrir cada rota', () => {
+    mockRoutings = [{ id: 'r1' }];
+    mockUpdatedAt = 1000;
+    const tree = render();
+    expect(mockPrefetchDoDia).toHaveBeenCalledTimes(1);
+    expect(mockPrefetchDoDia.mock.calls[0][1]).toEqual([{ id: 'r1' }]);
+    expect(mockPrefetchDoDia.mock.calls[0][2]).toEqual({ owner: 'dono' });
+    act(() => tree.unmount());
+});
+
+it('antes da primeira busca da lista dar certo, não baixa nada', () => {
+    const tree = render();
+    expect(mockPrefetchDoDia).not.toHaveBeenCalled();
     act(() => tree.unmount());
 });

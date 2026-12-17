@@ -9,6 +9,8 @@ import { useFindMyRoutings } from '@/domain/agility/routing/useCase';
 import { KEY_DRIVER } from '@/domain/queryKeys';
 import { useAuthCredentialsService } from '@/services';
 import { resolveDisplayedAvailability } from '@/services/location/trackingGate';
+import { prefetchRoutesOfTheDay } from '@/services/offline/prefetchRoutesOfTheDay';
+import { useOutboxOwner } from '@/services/outbox/useOutboxSync';
 
 import { sortRoutesForDriver } from '../utils/routeOrder';
 
@@ -70,13 +72,22 @@ function useDriverAvailability() {
 }
 
 function useRoutesList() {
-    const { routings, response, isLoading: isLoadingQuery, isError: falhouABusca, refetch } = useFindMyRoutings();
+    const { routings, response, dataUpdatedAt, isLoading: isLoadingQuery, isError: falhouABusca, refetch } = useFindMyRoutings();
     // Uma atualização que falha não apaga a lista que já está na tela (ex.: a rede caiu com a busca no ar).
     const isError = falhouABusca && !response;
     // Restaurando o cache do disco a query fica parada (sem busca, sem dado): sem isto a tela mostra "sem rotas".
     const isRestoring = useIsRestoring();
     const isLoading = isLoadingQuery || isRestoring;
     const [refreshing, setRefreshing] = useState(false);
+
+    // A cada busca da lista que dá certo (abrir o app, voltar ao foco, rede voltando, puxar para atualizar), guarda
+    // no aparelho as rotas do dia sem o motorista abrir cada uma: termina uma rota sem sinal e ainda abre a próxima.
+    const queryClient = useQueryClient();
+    const owner = useOutboxOwner();
+    useEffect(() => {
+        if (isRestoring || !dataUpdatedAt) return;
+        void prefetchRoutesOfTheDay(queryClient, routings, { owner }).catch(() => undefined);
+    }, [queryClient, routings, dataUpdatedAt, isRestoring, owner]);
 
     // A ordem mora em `sortRoutesForDriver` (função pura, testada): rota em
     // andamento no topo e o resto pelo início previsto, do mais próximo para o
