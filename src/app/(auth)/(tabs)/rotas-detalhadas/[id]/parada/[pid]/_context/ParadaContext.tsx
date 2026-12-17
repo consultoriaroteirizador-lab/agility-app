@@ -37,7 +37,7 @@ import {
   useSaveServiceDraft,
 } from '@/domain/agility/service/useCase';
 import { KEY_FORM_GROUPS } from '@/domain/queryKeys';
-import { runOrQueue, semInternet, uriNoAparelho } from '@/services/offline/runOrQueue';
+import { runOrQueue, semInternet, uriNoAparelho, vaiParaAFila } from '@/services/offline/runOrQueue';
 import { useQueueRouteAction } from '@/services/offline/useQueueRouteAction';
 import {
   clearParadaDraft,
@@ -1052,8 +1052,10 @@ export function ParadaProvider({ children, serviceId, rotaId }: ParadaProviderPr
 
     // Mark them as uploading synchronously (single setPhotos call) so we don't re-enter.
     const markedUris = new Set(pending.map(p => p.uri));
-    // Sem rede nem tenta: a foto fica no aparelho, sem marca de erro. Nenhuma se perde.
-    if (semInternet()) {
+    // Sem rede, ou com ação desta rota ainda na fila, nem tenta: a foto fica no aparelho, sem marca de erro, e sobe
+    // pela fila junto com a conclusão. Subir agora, com a fila da rota andando em sinal fraco, travava o "Finalizar"
+    // em "Aguarde o upload" (teste de 17/12). Nenhuma se perde.
+    if (semInternet() || vaiParaAFila(rotaId)) {
       setPhotos(prev =>
         (prev as MaybeUploadingAsset[]).map(p =>
           markedUris.has(p.uri)
@@ -1106,7 +1108,7 @@ export function ParadaProvider({ children, serviceId, rotaId }: ParadaProviderPr
         inFlightUploadsRef.current.delete(asset.uri);
       }
     });
-  }, [photos, serviceId, isTerminalStatus, setPhotos]);
+  }, [photos, serviceId, rotaId, isTerminalStatus, setPhotos]);
 
   // Auto-upload incremental da assinatura. Quando recebemos base64 (saveAssinatura
   // do canvas), sobe ao S3 e troca o valor por URL — assim mesmo um crash não perde

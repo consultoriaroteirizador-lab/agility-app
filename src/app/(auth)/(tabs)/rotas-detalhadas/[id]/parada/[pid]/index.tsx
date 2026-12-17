@@ -62,7 +62,7 @@ function StopDetailContent() {
   const compartimentoDe = useCompartimentoDe(routeId);
 
   // Fetch service data
-  const { service, isLoading, isError, refetch } = useFindOneService(serviceId || '');
+  const { service, isLoading, refetch } = useFindOneService(serviceId || '');
   const { services: allServices, isLoading: isLoadingServices } = useFindServicesByRoutingId(routeId || '');
   // A confirmação de concluir a rota lista o que ainda volta com a motorista (rodada 09/10/2026).
   const { pendentes } = usePendingReturns(routeId || '');
@@ -339,7 +339,7 @@ function StopDetailContent() {
 
   // Auto-redirect for DELIVERY and PICKUP service types
   useEffect(() => {
-    if (isLoading || isError || !service) return;
+    if (isLoading || !service) return;
     // Parada agrupada: esta tela é o ÍNDICE das notas. Só redireciona quando a
     // parada tem 1 pedido (comportamento idêntico ao de hoje). O guard de
     // isLoadingServices evita redirecionar antes de saber quantas notas são.
@@ -395,7 +395,7 @@ function StopDetailContent() {
       });
       return;
     }
-  }, [service, isLoading, isError, router, routeId, serviceId, isLoadingServices, isParadaAgrupada]);
+  }, [service, isLoading, router, routeId, serviceId, isLoadingServices, isParadaAgrupada]);
 
   // "Estou aqui" → inicia o ATENDIMENTO: PATCH /services/:id/start-attendance → IN_ATTENDANCE.
   // Aceito de qualquer estado pré-terminal (PENDING/ASSIGNED/IN_PROGRESS) — o motorista pode
@@ -474,7 +474,8 @@ function StopDetailContent() {
     );
   }
 
-  if (isError || !service) {
+  // Erro com a parada guardada no aparelho (a busca caiu por rede): mostra a guardada. Só sem nenhuma é "não encontrada".
+  if (!service) {
     return (
       <Box flex={1} justifyContent="center" alignItems="center" px="x16" py="y32">
         <Text preset="text16" color="gray600" mb="y8">

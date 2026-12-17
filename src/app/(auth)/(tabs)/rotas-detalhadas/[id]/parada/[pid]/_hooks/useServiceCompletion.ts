@@ -181,10 +181,12 @@ export function useServiceCompletion(serviceType: ServiceFlowType) {
             // Evita race entre o upload incremental em background e o uploadPhotos() batch
             // disparado abaixo, que poderia duplicar requisições ou completar o serviço
             // antes das URLs S3 estarem disponíveis no payload.
+            // Indo para a fila (sem rede, ou ação da rota ainda esperando envio) não espera: a foto em subida vai do
+            // aparelho pela fila, como as tiradas sem rede.
             const photosUploading = (photos as { __uploadStatus?: string }[]).some(
                 p => p.__uploadStatus === 'uploading'
             );
-            if (photosUploading) {
+            if (photosUploading && !vaiParaAFila(rotaId)) {
                 showToast({ message: 'Aguarde o upload das fotos terminar antes de finalizar.', type: 'error' });
                 finalizingRef.current = false;
                 return;

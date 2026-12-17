@@ -35,4 +35,13 @@ describe('logDeFalha', () => {
     expect(error).toHaveBeenCalledWith('[Socket] Erro do servidor:', 'Não autorizado')
     expect(log).not.toHaveBeenCalled()
   })
+
+  it.each(['websocket error', 'xhr poll error', 'timeout', 'transport close'])(
+    'falha de transporte do socket ("%s") vai só para o log, mesmo com o aparelho dizendo que tem rede',
+    msg => {
+      logDeFalha('[Socket] Erro de conexão:', new Error(msg))
+      expect(log).toHaveBeenCalled()
+      expect(error).not.toHaveBeenCalled()
+    },
+  )
 })

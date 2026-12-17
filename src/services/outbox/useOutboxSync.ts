@@ -5,6 +5,7 @@ import { onlineManager } from '@tanstack/react-query'
 import * as Network from 'expo-network'
 
 import { useAuthCredentialsService } from '@/services/authCredentials/useAuthCredentialsService'
+import { reconferirRede } from '@/services/network/onlineManagerSetup'
 
 import { drainOutbox } from './drainOutbox'
 import { getOutboxStore } from './getOutboxStore'
@@ -53,6 +54,8 @@ export function useOutboxSync(): void {
             return
           }
           if (result.sent > 0) tentativa = 0
+          // O envio caiu por rede: confere se o aparelho ainda tem rede (o aviso do Android pode ter vindo errado).
+          reconferirRede()
           if (!onlineManager.isOnline() || timer) return
           timer = setTimeout(drain, esperaDaTentativa(tentativa++))
         })
