@@ -6,7 +6,7 @@ import {
   QueryClient,
   QueryClientProvider,
 } from '@tanstack/react-query'
-import { Slot } from 'expo-router';
+import { Slot, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { Provider as PaperProvider } from 'react-native-paper';
@@ -44,10 +44,13 @@ function InitialLayout() {
 
   // Rastrear se já fez a navegação inicial
   const hasDoneInitialNavigation = useRef(false);
+  const segments = useSegments();
+  const jaEstaNasAbas = segments[0] === '(auth)' && segments[1] === '(tabs)';
   // Rastrear o estado anterior de authCredentials (para navegação)
   const prevAuthCredentialsRef = useRef<typeof authCredentials>(undefined);
   // Rastrear o estado anterior de authCredentials (para logout/cache clearing)
   const prevAuthForLogoutRef = useRef<typeof authCredentials>(undefined);
+  const bootDeAuthConcluidoRef = useRef(false);
 
   // Atualizar estados de versão baseado na resposta do checkVersion
   useEffect(() => {
@@ -68,7 +71,16 @@ function InitialLayout() {
   // (staleTime de 5min), então a lista de rotas não carregava até fechar e
   // reabrir o app (que cria um QueryClient novo). Limpar no login força a busca
   // fresh com o token novo.
+  //
+  // Hidratar a credencial do armazenamento na abertura NÃO é login: o QueryClient acabou de nascer.
+  // Limpar ali destruía (e cancelava em silêncio) as buscas da tela aberta por link direto, que
+  // monta no mesmo commit em que o boot termina: a resposta chegava e a tela ficava em "Carregando rota...".
   useEffect(() => {
+    if (!bootDeAuthConcluidoRef.current) {
+      if (!isLoadingAuthStart) bootDeAuthConcluidoRef.current = true;
+      prevAuthForLogoutRef.current = authCredentials;
+      return;
+    }
     const hadCredentials = prevAuthForLogoutRef.current !== null && prevAuthForLogoutRef.current !== undefined;
     const hasCredentials = authCredentials !== null;
 
@@ -81,7 +93,7 @@ function InitialLayout() {
     }
 
     prevAuthForLogoutRef.current = authCredentials;
-  }, [authCredentials, clearQueryCache]);
+  }, [authCredentials, clearQueryCache, isLoadingAuthStart]);
 
   useEffect(() => {
     // Não fazer nada enquanto está carregando
@@ -112,7 +124,9 @@ function InitialLayout() {
         // Navegar baseado no estado da biometria
         // Se userCredentialsCurrent existe E allowsBiometrics não é undefined → já decidiu sobre biometria
         if (userCredentialsCurrent && userCredentialsCurrent.allowsBiometrics !== undefined) {
-          goHomeScreen()
+          // Aberto já numa tela das abas (link direto, notificação): ficar nela. O replace para a
+          // home trocava a tela pedida pela lista de rotas.
+          if (!jaEstaNasAbas) goHomeScreen()
         } else {
           // Primeiro login (sem userCredentialsCurrent) OU ainda não decidiu sobre biometria
           goRegisterAllowsBiometricScreen()
@@ -129,7 +143,7 @@ function InitialLayout() {
 
     // Atualizar ref após navegação
     prevAuthCredentialsRef.current = authCredentials;
-  }, [authCredentials, userAuth, isLoadingAuthStart, forceUpdate, needsUpdate, userCredentialsCurrent]);
+  }, [authCredentials, userAuth, isLoadingAuthStart, forceUpdate, needsUpdate, userCredentialsCurrent, jaEstaNasAbas]);
 
   if (isLoadingAuthStart) {
     return <Box flex={1} alignItems='center' justifyContent='center'><ActivityIndicator /></Box>;
