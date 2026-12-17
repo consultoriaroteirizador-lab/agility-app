@@ -25,6 +25,7 @@ import BackgroundGeolocation, {
 import { isDevelopment } from '@/config/environment';
 import { urls } from '@/config/urls';
 
+import { offerBatteryOptimizationExemption } from './batteryOptimization';
 import { createSingleFlight } from './singleFlight';
 
 // Interface para configuração do setConfig
@@ -595,9 +596,9 @@ export async function updateBackgroundGeolocationAuth(
  * resetar config em todo refresh de token.
  */
 /**
- * Garante as permissões necessárias para rastrear em background:
- *  - Permissão de localização "Sempre" (Always / ACCESS_BACKGROUND_LOCATION).
- *  - Isenção de otimização de bateria (Android/OEMs agressivos).
+ * Garante a permissão de localização "Sempre" (Always / ACCESS_BACKGROUND_LOCATION).
+ * A isenção de otimização de bateria fica em `offerBatteryOptimizationExemption`, chamada depois do start:
+ * o diálogo espera o motorista e não pode segurar o GPS.
  * Best-effort: falhas não bloqueiam o tracking, apenas logam.
  */
 export async function ensureTrackingPermissions(): Promise<void> {
@@ -606,20 +607,6 @@ export async function ensureTrackingPermissions(): Promise<void> {
     console.log('[BGGeolocation] Permissão de localização:', status);
   } catch (error) {
     console.warn('[BGGeolocation] Falha ao solicitar permissão de localização:', error);
-  }
-
-  if (Platform.OS === 'android') {
-    try {
-      const isIgnoring = await BackgroundGeolocation.deviceSettings.isIgnoringBatteryOptimizations();
-      if (!isIgnoring) {
-        const request = await BackgroundGeolocation.deviceSettings.showIgnoreBatteryOptimizations();
-        if (!request.seen) {
-          await BackgroundGeolocation.deviceSettings.show(request);
-        }
-      }
-    } catch (error) {
-      console.warn('[BGGeolocation] Não foi possível checar otimização de bateria:', error);
-    }
   }
 }
 
@@ -647,7 +634,7 @@ async function doStartBackgroundTracking(driverId: string): Promise<void> {
     return;
   }
 
-  // Garante permissão "Sempre" + isenção de bateria antes de ligar o GPS.
+  // Garante a permissão "Sempre" antes de ligar o GPS.
   await ensureTrackingPermissions();
 
   // Garantir que driver_id esteja anexado a cada localização (extras é leve).
@@ -666,6 +653,9 @@ async function doStartBackgroundTracking(driverId: string): Promise<void> {
   trackingState.driverId = driverId;
 
   console.log('[BGGeolocation] Tracking iniciado com sucesso');
+
+  // Sem await: o diálogo espera o motorista, e o GPS já está ligado.
+  void offerBatteryOptimizationExemption();
 }
 
 /**

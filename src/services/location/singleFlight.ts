@@ -8,8 +8,9 @@
  * isso: a guarda em `startLocationTracking` lia `trackingState.isTracking`, uma
  * flag de módulo que só vira `true` DEPOIS do `await BackgroundGeolocation
  * .start()`. Entre a guarda e a atribuição existem três `await` — inclusive
- * `ensureTrackingPermissions()`, que no Android abre o diálogo de otimização de
- * bateria e pode ficar segundos esperando o usuário. Duas chamadas nessa janela
+ * `ensureTrackingPermissions()`, que no Android abria o diálogo de otimização de
+ * bateria e podia ficar segundos esperando o usuário (hoje esse diálogo roda
+ * depois do start, sem segurar nada). Duas chamadas nessa janela
  * passavam as duas.
  *
  * É um check-then-act: nenhuma leitura de flag resolve, porque a janela é entre
