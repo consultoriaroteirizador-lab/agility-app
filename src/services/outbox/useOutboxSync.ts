@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { AppState } from 'react-native'
 
+import { onlineManager } from '@tanstack/react-query'
 import * as Network from 'expo-network'
 
 import { useAuthCredentialsService } from '@/services/authCredentials/useAuthCredentialsService'
@@ -17,9 +18,21 @@ export function useOutboxOwner(): string | null {
   return outboxOwner(authCredentials?.tenantId, userAuth?.id)
 }
 
+/** Esperas entre as novas tentativas depois que o envio parou por rede: 5 s, 10 s, 20 s, 40 s e daí a cada 60 s. */
+const ESPERAS_MS = [5_000, 10_000, 20_000, 40_000, 60_000]
+
+/** A espera antes da tentativa `n` (0 = a primeira depois da parada). */
+export function esperaDaTentativa(n: number): number {
+  return ESPERAS_MS[Math.min(Math.max(n, 0), ESPERAS_MS.length - 1)]
+}
+
 /**
  * Drena a fila no login/boot, quando a conexão volta, quando o app volta ao primeiro plano e a cada
  * `requestOutboxDrain` (depois de enfileirar: no timeout a rede não muda de estado e nada mais dispararia).
+ *
+ * Quando a drenagem para por rede com o aparelho dizendo que tem rede (sinal fraco, servidor lento), nenhum desses
+ * gatilhos vem: ela agenda sozinha uma nova tentativa (`esperaDaTentativa`), e a espera volta ao começo quando um
+ * envio passa. Sem rede não agenda: quem drena é o aviso de que a conexão voltou.
  */
 export function useOutboxSync(): void {
   const owner = useOutboxOwner()
@@ -27,8 +40,23 @@ export function useOutboxSync(): void {
   useEffect(() => {
     if (!owner) return
     let current = true
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let tentativa = 0
     const drain = () => {
-      drainOutbox(owner, undefined, { isCurrent: () => current }).catch(() => undefined)
+      if (timer) clearTimeout(timer)
+      timer = undefined
+      drainOutbox(owner, undefined, { isCurrent: () => current })
+        .then(result => {
+          if (!current) return
+          if (!result.stoppedOnNetwork) {
+            tentativa = 0
+            return
+          }
+          if (result.sent > 0) tentativa = 0
+          if (!onlineManager.isOnline() || timer) return
+          timer = setTimeout(drain, esperaDaTentativa(tentativa++))
+        })
+        .catch(() => undefined)
     }
     drain()
 
@@ -42,7 +70,9 @@ export function useOutboxSync(): void {
     let network: { remove: () => void } | undefined
     try {
       network = Network.addNetworkStateListener(state => {
-        if (state.isConnected) drain()
+        if (!state.isConnected) return
+        tentativa = 0
+        drain()
       })
     } catch {
       network = undefined
@@ -50,6 +80,7 @@ export function useOutboxSync(): void {
 
     return () => {
       current = false
+      if (timer) clearTimeout(timer)
       unsubscribeRequests()
       appState.remove()
       network?.remove()

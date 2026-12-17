@@ -539,7 +539,7 @@ Validação: `tsc` limpo; `jest` com 234 suítes e 2137 testes passando. Cada ta
   - ~~Concluir uma rota com retorno monitorado ao CD sem internet.~~ Feito em 17/12, sem tipo novo no back (ver acima). Offline, a lista de CDs para escolher onde a carga ficou não aparece, porque não fica no aparelho; vale o CD de retorno da rota.
 - **Fila.**
   - Uma foto recusada derruba a conclusão inteira, incluindo assinatura e recebedor; a única saída é descartar. O online conclui sem a foto.
-  - Não há nova tentativa por tempo enquanto o app está aberto e online. A fila espera uma mudança de rede, a volta ao primeiro plano ou uma ação nova. A faixa fica em "Enviando N ações…", e o motorista não vê o `lastError` do item travado.
+  - ~~Não há nova tentativa por tempo enquanto o app está aberto e online.~~ **Feito em 17/12:** quando o envio para por rede com o aparelho online, a fila tenta de novo sozinha depois de 5 s, 10 s, 20 s, 40 s e daí a cada 60 s; a espera volta a 5 s quando um envio passa. Sem rede não agenda: a rede voltando dispara. Continua em aberto: o motorista não vê o `lastError` do item travado, e as pausas de ~50 s entre ações vistas no teste de 17/12 não foram medidas.
   - Itens FAILED só aparecem na tela da rota deles. A faixa e o aviso do "Sair" não os contam.
   - Uma queda entre o upload e o POST reenvia as fotos (objetos duplicados no S3).
   - O reenvio de FORM_ANSWER depois de um timeout vira REJECTED "Já existe uma resposta". O back deveria mapear isso para SAME_RESULT. O reenvio de uma ocorrência que cancela dá REJECT com mensagem velha.
