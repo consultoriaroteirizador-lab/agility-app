@@ -4,6 +4,7 @@ import { useQueryClient } from '@tanstack/react-query';
 
 import { KEY_NOTIFICATIONS } from '@/domain/queryKeys';
 import { useAuthCredentialsService } from '@/services';
+import { logDeFalha } from '@/services/network/logDeFalha';
 import { createAuthedSocket } from '@/services/socket/createAuthedSocket';
 
 import type { NotificationResponse } from '../dto';
@@ -114,12 +115,12 @@ export function useNotificationWebSocket(options: UseNotificationWebSocketOption
         });
 
         socket.on('error', (error: { message: string }) => {
-            console.warn('[useNotificationWebSocket] Error:', error?.message);
+            logDeFalha('[useNotificationWebSocket] Error:', error?.message);
             onErrorRef.current?.(new Error(error?.message));
         });
 
         socket.on('connect_error', (error) => {
-            console.warn('[useNotificationWebSocket] Connection error:', error?.message);
+            logDeFalha('[useNotificationWebSocket] Connection error:', error);
             onErrorRef.current?.(error);
         });
 
