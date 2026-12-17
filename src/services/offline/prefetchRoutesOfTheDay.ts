@@ -4,7 +4,7 @@ import type { RoutingResponse } from '@/domain/agility/routing/dto'
 import { RoutingStatus } from '@/domain/agility/routing/dto/types'
 import { parseCalendarDay } from '@/functions/dateFunctions'
 
-import { prefetchRouteForOffline } from './prefetchRouteForOffline'
+import { prefetchRouteForOffline, prefetchSharedForOffline } from './prefetchRouteForOffline'
 
 export type RouteOfTheDay = Pick<RoutingResponse, 'id' | 'status' | 'date' | 'updatedAt'> &
   Partial<Pick<RoutingResponse, 'plannedStartAt' | 'startedAt'>>
@@ -50,6 +50,7 @@ export function resetRoutesOfTheDayPrefetch(): void {
  * Guarda no aparelho, em segundo plano, as rotas do dia (ver [routesToKeepOffline]) sem o motorista abrir cada
  * uma: ele termina uma rota sem sinal e ainda consegue abrir e começar a próxima. Uma rota por vez (cada uma já
  * busca 4 em paralelo). A mesma rota sem mudança (`updatedAt`) não é baixada de novo antes de [REPREFETCH_MS].
+ * O que não depende da rota (lista, motivos, motorista, abastecimento) sai uma vez antes delas, não uma por rota.
  * Sem rede não faz nada; erro de uma rota não impede as outras.
  */
 export async function prefetchRoutesOfTheDay(
@@ -59,13 +60,18 @@ export async function prefetchRoutesOfTheDay(
 ): Promise<void> {
   const now = options?.now ?? new Date()
   const byId = new Map(routes.map(r => [r.id, r]))
-  for (const id of routesToKeepOffline(routes, now)) {
-    if (!onlineManager.isOnline()) return
-    const version = `${byId.get(id)?.status}|${byId.get(id)?.updatedAt ?? ''}`
+  const versionOf = (id: string) => `${byId.get(id)?.status}|${byId.get(id)?.updatedAt ?? ''}`
+  const pending = routesToKeepOffline(routes, now).filter(id => {
     const last = lastPrefetch.get(id)
-    if (last && last.version === version && now.getTime() - last.at < REPREFETCH_MS) continue
+    return !(last && last.version === versionOf(id) && now.getTime() - last.at < REPREFETCH_MS)
+  })
+  if (pending.length === 0 || !onlineManager.isOnline()) return
+  await prefetchSharedForOffline(qc, { owner: options?.owner }).catch(() => undefined)
+  for (const id of pending) {
+    if (!onlineManager.isOnline()) return
+    const version = versionOf(id)
     try {
-      await prefetchRouteForOffline(qc, id, { owner: options?.owner })
+      await prefetchRouteForOffline(qc, id, { owner: options?.owner, skipShared: true })
       lastPrefetch.set(id, { at: now.getTime(), version })
     } catch {
       // best-effort: a rota que falhou é tentada de novo na próxima atualização da lista

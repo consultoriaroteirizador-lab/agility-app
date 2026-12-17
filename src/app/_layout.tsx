@@ -44,7 +44,8 @@ function InitialLayout() {
 
   // Rastrear se já fez a navegação inicial
   const hasDoneInitialNavigation = useRef(false);
-  const segments = useSegments();
+  // Os tipos de rota gerados tipam a raiz como tupla de 1 elemento; aqui só se compara texto.
+  const segments: readonly string[] = useSegments();
   const jaEstaNasAbas = segments[0] === '(auth)' && segments[1] === '(tabs)';
   // Rastrear o estado anterior de authCredentials (para navegação)
   const prevAuthCredentialsRef = useRef<typeof authCredentials>(undefined);

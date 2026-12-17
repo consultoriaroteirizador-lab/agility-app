@@ -36,6 +36,43 @@ async function runPool(tasks: readonly (() => Promise<unknown>)[], limit: number
   await Promise.all(Array.from({ length: Math.min(limit, tasks.length) }, worker))
 }
 
+type CacheFetch = <T>(queryKey: readonly unknown[], queryFn: () => Promise<T>) => Promise<T>
+
+function cacheFetch(qc: QueryClient): CacheFetch {
+  return (queryKey, queryFn) =>
+    qc.fetchQuery({ queryKey, queryFn, staleTime: FRESH_MS, gcTime: PERSIST_MAX_AGE_MS, retry: tentarDeNovoSeCaiuARede })
+}
+
+/** O que não depende da rota: lista de rotas ativas, motivos de ocorrência, motorista e o espelho do abastecimento. */
+function sharedTasks(fetch: CacheFetch, owner: string | null | undefined): (() => Promise<unknown>)[] {
+  const reasons = (context: 'LAST_MILE' | 'TRANSFER') => async () => {
+    const res = await orderOccurrenceReasonService.findAllActive(context)
+    const list = res.result ?? []
+    if (list.length > 0) void saveOccurrenceReasonsMirror(list, context)
+    return list
+  }
+  return [
+    () => fetch(MY_ACTIVE_ROUTINGS_KEY, findMyActiveRoutings),
+    () => fetch([KEY_OCCURRENCE_REASONS, 'LAST_MILE'], reasons('LAST_MILE')),
+    () => fetch([KEY_OCCURRENCE_REASONS, 'TRANSFER'], reasons('TRANSFER')),
+    () => fetch([KEY_DRIVER, 'me'], () => driverService.getMe()),
+    async () => {
+      if (!owner) return
+      const ctx = await fuelEntryAPI.getContext()
+      await saveFuelContextMirror(owner, ctx)
+    },
+  ]
+}
+
+/**
+ * A parte de [prefetchRouteForOffline] que vale para todas as rotas. A pré-carga das rotas do dia chama isto uma
+ * vez e cada rota com `skipShared`: antes, com 3 rotas, a lista e o contexto de abastecimento saíam 3 vezes.
+ */
+export async function prefetchSharedForOffline(qc: QueryClient, options?: { owner?: string | null }): Promise<void> {
+  if (!onlineManager.isOnline()) return
+  await runPool(sharedTasks(cacheFetch(qc), options?.owner), MAX_PARALLEL)
+}
+
 /**
  * Guarda no cache (e, pelo persister, no aparelho) tudo o que a rota precisa para abrir sem rede: a lista
  * de rotas, a rota (e o formulário pré-rota pendente), as paradas, cada parada com suas linhas e formulários, mapa, devoluções, não-entregues,
@@ -52,21 +89,11 @@ async function runPool(tasks: readonly (() => Promise<unknown>)[], limit: number
 export async function prefetchRouteForOffline(
   qc: QueryClient,
   routingId: string,
-  options?: { owner?: string | null },
+  options?: { owner?: string | null; skipShared?: boolean },
 ): Promise<void> {
   if (!onlineManager.isOnline()) return
 
-  const fetch = <T,>(queryKey: readonly unknown[], queryFn: () => Promise<T>) =>
-    qc.fetchQuery({ queryKey, queryFn, staleTime: FRESH_MS, gcTime: PERSIST_MAX_AGE_MS, retry: tentarDeNovoSeCaiuARede })
-
-  const reasons = (context: 'LAST_MILE' | 'TRANSFER') => async () => {
-    const res = await orderOccurrenceReasonService.findAllActive(context)
-    const list = res.result ?? []
-    if (list.length > 0) void saveOccurrenceReasonsMirror(list, context)
-    return list
-  }
-
-  const owner = options?.owner
+  const fetch = cacheFetch(qc)
   let services: { id?: string }[] = []
 
   await runPool(
@@ -75,7 +102,6 @@ export async function prefetchRouteForOffline(
         const res = await fetch([KEY_SERVICES, 'routing', routingId], () => serviceService.findByRoutingId(routingId))
         services = res?.result ?? []
       },
-      () => fetch(MY_ACTIVE_ROUTINGS_KEY, findMyActiveRoutings),
       async () => {
         const res = await fetch([KEY_ROUTINGS, routingId], () => routingService.findById(routingId))
         // O formulário pré-rota pendente, na chave do useFindFormGroup da tela: sem ele, a rota não começa offline.
@@ -88,14 +114,7 @@ export async function prefetchRouteForOffline(
       () => fetch([KEY_ROUTINGS, 'map-data', routingId], () => routingService.getMapData(routingId)),
       () => fetch([KEY_ROUTINGS, 'pending-returns', routingId], () => routingService.findPendingReturns(routingId)),
       () => fetch([KEY_ROUTINGS, 'non-delivered', routingId], () => routingService.findNonDelivered(routingId)),
-      () => fetch([KEY_OCCURRENCE_REASONS, 'LAST_MILE'], reasons('LAST_MILE')),
-      () => fetch([KEY_OCCURRENCE_REASONS, 'TRANSFER'], reasons('TRANSFER')),
-      () => fetch([KEY_DRIVER, 'me'], () => driverService.getMe()),
-      async () => {
-        if (!owner) return
-        const ctx = await fuelEntryAPI.getContext()
-        await saveFuelContextMirror(owner, ctx)
-      },
+      ...(options?.skipShared ? [] : sharedTasks(fetch, options?.owner)),
     ],
     MAX_PARALLEL,
   )
