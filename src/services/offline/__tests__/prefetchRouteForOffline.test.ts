@@ -11,7 +11,7 @@ import { saveFuelContextMirror } from '@/services/storage/fuelContextStorage'
 import { saveOccurrenceReasonsMirror } from '@/services/storage/occurrenceReasonsStorage'
 
 
-import { prefetchRouteForOffline } from '../prefetchRouteForOffline'
+import { prefetchRouteForOffline, prefetchSharedForOffline } from '../prefetchRouteForOffline'
 import { shouldPersistQuery } from '../routePersistPolicy'
 
 jest.mock('@/domain/agility/routing/routingService', () => ({
@@ -60,6 +60,25 @@ describe('prefetchRouteForOffline', () => {
     mockFuel.getContext.mockResolvedValue({ plate: 'ABC' })
   })
   afterEach(() => { qc.clear() })
+
+  it('com skipShared baixa só o que é da rota (a pré-carga do dia busca o resto uma vez)', async () => {
+    await prefetchRouteForOffline(qc, 'r1', { owner: 't:u', skipShared: true })
+    expect(mockRouting.findById).toHaveBeenCalledWith('r1')
+    expect(mockService.findByRoutingId).toHaveBeenCalledWith('r1')
+    expect(mockRouting.findMyRoutings).not.toHaveBeenCalled()
+    expect(mockReasons.findAllActive).not.toHaveBeenCalled()
+    expect(mockDriver.getMe).not.toHaveBeenCalled()
+    expect(mockFuel.getContext).not.toHaveBeenCalled()
+  })
+
+  it('a parte comum baixa lista, motivos, motorista e o espelho do abastecimento', async () => {
+    await prefetchSharedForOffline(qc, { owner: 't:u' })
+    expect(qc.getQueryData(['routings', 'my-routings', 'ACTIVE'])).toBeDefined()
+    expect(mockReasons.findAllActive).toHaveBeenCalledTimes(2)
+    expect(mockDriver.getMe).toHaveBeenCalledTimes(1)
+    expect(mockSaveFuel).toHaveBeenCalledWith('t:u', expect.anything())
+    expect(mockRouting.findById).not.toHaveBeenCalled()
+  })
 
   it('enche o cache com as mesmas chaves das telas', async () => {
     await prefetchRouteForOffline(qc, 'r1', { owner: 't:u' })

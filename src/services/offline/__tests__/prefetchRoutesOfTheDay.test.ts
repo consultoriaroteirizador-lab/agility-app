@@ -2,7 +2,7 @@ import { QueryClient, onlineManager } from '@tanstack/react-query'
 
 import { RoutingStatus } from '@/domain/agility/routing/dto/types'
 
-import { prefetchRouteForOffline } from '../prefetchRouteForOffline'
+import { prefetchRouteForOffline, prefetchSharedForOffline } from '../prefetchRouteForOffline'
 import {
   REPREFETCH_MS,
   prefetchRoutesOfTheDay,
@@ -11,8 +11,9 @@ import {
   type RouteOfTheDay,
 } from '../prefetchRoutesOfTheDay'
 
-jest.mock('../prefetchRouteForOffline', () => ({ prefetchRouteForOffline: jest.fn() }))
+jest.mock('../prefetchRouteForOffline', () => ({ prefetchRouteForOffline: jest.fn(), prefetchSharedForOffline: jest.fn() }))
 const mockPrefetch = prefetchRouteForOffline as jest.Mock
+const mockShared = prefetchSharedForOffline as jest.Mock
 
 // 17/12/2026 às 10:00 locais.
 const NOW = new Date(2026, 11, 17, 10, 0, 0)
@@ -52,6 +53,7 @@ describe('prefetchRoutesOfTheDay', () => {
 
   beforeEach(() => {
     mockPrefetch.mockReset().mockResolvedValue(undefined)
+    mockShared.mockReset().mockResolvedValue(undefined)
     resetRoutesOfTheDayPrefetch()
     onlineManager.setOnline(true)
   })
@@ -61,7 +63,30 @@ describe('prefetchRoutesOfTheDay', () => {
     const routes = [route('a', RoutingStatus.IN_PROGRESS), route('b', RoutingStatus.ASSIGNED), route('c', RoutingStatus.ASSIGNED, { date: '2026-12-20T00:00:00.000Z' })]
     await prefetchRoutesOfTheDay(qc, routes, { owner: 'dono', now: NOW })
     expect(mockPrefetch.mock.calls.map(c => c[1])).toEqual(['a', 'b'])
-    expect(mockPrefetch).toHaveBeenCalledWith(qc, 'a', { owner: 'dono' })
+    expect(mockPrefetch).toHaveBeenCalledWith(qc, 'a', { owner: 'dono', skipShared: true })
+  })
+
+  // Na abertura de 17/12, com 3 rotas, a lista de rotas e o contexto de abastecimento saíam uma vez por rota.
+  it('o que não depende da rota é baixado uma vez só, antes das rotas', async () => {
+    const routes = [route('a', RoutingStatus.IN_PROGRESS), route('b', RoutingStatus.ASSIGNED), route('c', RoutingStatus.ASSIGNED)]
+    await prefetchRoutesOfTheDay(qc, routes, { owner: 'dono', now: NOW })
+    expect(mockShared).toHaveBeenCalledTimes(1)
+    expect(mockShared).toHaveBeenCalledWith(qc, { owner: 'dono' })
+    expect(mockShared.mock.invocationCallOrder[0]).toBeLessThan(mockPrefetch.mock.invocationCallOrder[0])
+    expect(mockPrefetch.mock.calls.every(c => c[2]?.skipShared === true)).toBe(true)
+  })
+
+  it('nada a baixar: nem a parte comum sai', async () => {
+    const r = route('a', RoutingStatus.ASSIGNED)
+    await prefetchRoutesOfTheDay(qc, [r], { now: NOW })
+    await prefetchRoutesOfTheDay(qc, [r], { now: new Date(NOW.getTime() + 1000) })
+    expect(mockShared).toHaveBeenCalledTimes(1)
+  })
+
+  it('falha na parte comum não impede as rotas', async () => {
+    mockShared.mockRejectedValueOnce(new Error('falhou'))
+    await prefetchRoutesOfTheDay(qc, [route('a', RoutingStatus.ASSIGNED)], { now: NOW })
+    expect(mockPrefetch).toHaveBeenCalledTimes(1)
   })
 
   it('sem rede não baixa nada', async () => {

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { AppState, AppStateStatus } from 'react-native';
 
-import { useQueryClient } from '@tanstack/react-query';
+import { useIsRestoring, useQueryClient } from '@tanstack/react-query';
 
 import { useFindOneDriver } from '@/domain/agility/driver/useCase';
 import type { OfferPayload } from '@/domain/agility/offer/offerStore';
@@ -15,7 +15,7 @@ import { useAuthCredentialsService } from '@/services';
 import { initializeGeofenceService, cleanupGeofenceService } from '@/services/geofence';
 import { useLocationTracking, updateBackgroundGeolocationAuth } from '@/services/location';
 import { initializeBackgroundGeolocation, cleanupBackgroundGeolocation, onAuthRefreshed, requestCurrentPosition } from '@/services/location/backgroundLocationService';
-import { shouldTrack } from '@/services/location/trackingGate';
+import { shouldTrack, trackingInputsSettled } from '@/services/location/trackingGate';
 import { logDeFalha } from '@/services/network/logDeFalha';
 import { useOfferAlert } from '@/services/offer/OfferAlertProvider';
 import { recordCentralReview } from '@/services/offline/centralReview';
@@ -58,7 +58,7 @@ export function LocationTrackingProvider({ children }: { children: React.ReactNo
   // disponível (toggle da home) — ver shouldTrack. Disponível-ocioso também é
   // rastreado (alimenta o "solto" no monitoramento). A query de disponibilidade
   // (useFindOneDriver) compartilha cache com a tela de rotas.
-  const { routings } = useFindMyActiveRoutings();
+  const { routings, isLoading: routingsLoading } = useFindMyActiveRoutings();
   const hasInProgressRoute = routings.some(
     (r) => r.status === RoutingStatus.IN_PROGRESS,
   );
@@ -66,9 +66,11 @@ export function LocationTrackingProvider({ children }: { children: React.ReactNo
   // Disponibilidade vem da MESMA fonte da verdade que a home (cache do React
   // Query). Motorista disponível-ocioso também é rastreado (alimenta o "solto"
   // no monitoramento).
-  const { driver } = useFindOneDriver(userAuth?.driverId ?? null);
+  const { driver, isLoading: driverLoading } = useFindOneDriver(userAuth?.driverId ?? null);
   const isAvailable = driver?.isAvailable ?? false;
   const trackingEnabled = shouldTrack(hasInProgressRoute, isAvailable);
+  const isRestoring = useIsRestoring();
+  const trackingDecidable = trackingInputsSettled({ isRestoring, routingsLoading, driverLoading });
 
   // Popup global de oferta (uberização). Este provider é o DONO do socket
   // global /monitoring (primeiro consumidor de useTrackingWebSocket), então é
@@ -176,7 +178,7 @@ export function LocationTrackingProvider({ children }: { children: React.ReactNo
   // startTracking/stopTracking são idempotentes e checam o estado real do SDK,
   // então re-renders não causam start→stop→start.
   useEffect(() => {
-    if (!sdkReady || !driverId) return;
+    if (!sdkReady || !driverId || !trackingDecidable) return;
 
     if (trackingEnabled) {
       console.log('[LocationTrackingProvider] Em rota ou disponível — iniciando tracking');
@@ -195,7 +197,7 @@ export function LocationTrackingProvider({ children }: { children: React.ReactNo
         console.error('[LocationTrackingProvider] Erro ao parar tracking:', err);
       });
     }
-  }, [sdkReady, driverId, trackingEnabled, startTracking, stopTracking]);
+  }, [sdkReady, driverId, trackingDecidable, trackingEnabled, startTracking, stopTracking]);
 
   // [4] Refresh de token → setConfig leve nos headers HTTP do SDK. Sem
   // reinit, sem stop/start — o SDK continua emitindo localizações com o
