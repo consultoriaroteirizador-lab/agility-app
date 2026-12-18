@@ -59,3 +59,11 @@ As fases 1, 2 e 3 foram corrigidas na PR `fix/pendencias-app-16-12`:
 **Onde olhar:** a invalidação ou a projeção local depois do envio do comprovante, no fluxo de entrega.
 
 **Pronto quando:** ao voltar da entrega finalizada, a tela da rota mostra a parada concluída sem recarregar.
+
+### Fase 4 — conferência de 18/12/2026: não se repete
+
+- **No navegador**, com o web-smoke da main em `7deea45`, a rota 0000449 tinha uma entrega da Gleyciane. Depois do "Finalizar", o app voltou à tela da rota em cerca de 10 s, já mostrando "Progresso 100% (1 de 1 concluídas)" e "Concluir Rota", sem recarregar.
+  - Depois do envio, o app buscou de novo `GET /services?routingId=…` e `GET /routings/:id`.
+- **No aparelho**, na rota 0000448, o print do Daniel mostra a tela da rota com "100% (1 de 1 concluídas)" logo depois de concluir a entrega.
+- A 0000439 foi testada em 17/12, antes do merge da app#130 (`fix/pendencias-app-16-12`). É provável que a causa da Fase 1 também explique esta: o `queryClient.clear()` da abertura cancelava as buscas da tela.
+- **Fase 4 fechada sem mudança de código.** Se voltar a aparecer, anote a rota e se o app foi aberto pelo link direto ou pela lista.
