@@ -10,13 +10,18 @@ type Answer = string | string[] | undefined
 
 export type InicioRota = 'OUTRA_EM_ANDAMENTO' | 'PRE_ROTA' | 'INICIAR'
 
+/** O motorista já tem OUTRA rota em andamento: o "Iniciar Rota" desta fica desabilitado. */
+export function temOutraEmAndamento(routeId: string, routings: { id: string; status: string }[]): boolean {
+  return routings.some((r) => r.id !== routeId && r.status === 'IN_PROGRESS')
+}
+
 /** O que o "Iniciar Rota" faz: barra a segunda rota em andamento, abre o pré-rota pendente ou inicia. */
 export function decidirInicio(args: {
   routeId: string
   routings: { id: string; status: string }[]
   preRouteForm: PreRouteFormInfo | null | undefined
 }): InicioRota {
-  if (args.routings.some((r) => r.id !== args.routeId && r.status === 'IN_PROGRESS')) return 'OUTRA_EM_ANDAMENTO'
+  if (temOutraEmAndamento(args.routeId, args.routings)) return 'OUTRA_EM_ANDAMENTO'
   if (args.preRouteForm?.status === 'PENDING') return 'PRE_ROTA'
   return 'INICIAR'
 }

@@ -1,4 +1,18 @@
-import { buildRoutingFormAnswers, decidirInicio, isPreRouteFormRequiredError, preRotaHref } from '../preRota'
+import { buildRoutingFormAnswers, decidirInicio, isPreRouteFormRequiredError, preRotaHref, temOutraEmAndamento } from '../preRota'
+
+describe('temOutraEmAndamento', () => {
+  it('outra rota IN_PROGRESS conta', () => {
+    expect(temOutraEmAndamento('r-1', [{ id: 'r-2', status: 'IN_PROGRESS' }])).toBe(true)
+  })
+
+  it('a própria rota em andamento e outra só atribuída não contam', () => {
+    expect(temOutraEmAndamento('r-1', [{ id: 'r-1', status: 'IN_PROGRESS' }, { id: 'r-2', status: 'ASSIGNED' }])).toBe(false)
+  })
+
+  it('sem rotas, não há outra', () => {
+    expect(temOutraEmAndamento('r-1', [])).toBe(false)
+  })
+})
 
 const pre = (status: 'PENDING' | 'ANSWERED' | 'WAIVED') => ({ formGroupId: 'fg-1', formGroupName: 'Saída', status })
 
