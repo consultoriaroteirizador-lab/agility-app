@@ -84,6 +84,16 @@ export function redact(value: unknown, depth = 0): unknown {
   );
 }
 
+/**
+ * Põe o config da requisição no erro sem deixá-lo enumerável. O refresh do 401 lê `error.config` para refazer a
+ * requisição, mas o config carrega o header Authorization: enumerável, todo `console.warn(err)` do app imprimia o
+ * token inteiro (visto no logcat em 18/12/2026, no upload da assinatura sem rede).
+ */
+export function attachRequestConfig<T extends object>(target: T, config: unknown): T {
+  Object.defineProperty(target, 'config', { value: config, enumerable: false, writable: true, configurable: true });
+  return target;
+}
+
 function setupResponseInterceptor(apiInstance: ReturnType<typeof axios.create>) {
   apiInstance.interceptors.response.use(
     (response) => {
@@ -115,7 +125,7 @@ function setupResponseInterceptor(apiInstance: ReturnType<typeof axios.create>) 
 
       // Preservar informações necessárias para o interceptor de 401
       (responseAdapterError as any).response = { status: error.response?.status };
-      (responseAdapterError as any).config = error.config;
+      attachRequestConfig(responseAdapterError as object, error.config);
 
       // Rotas públicas (x-api-key sem Authorization) não precisam de token
       // 401 significa erro de autenticação/autorização, não token expirado

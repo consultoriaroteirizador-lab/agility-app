@@ -597,10 +597,10 @@ export async function uploadChatAttachments(
       response: error?.response?.data,
       status: error?.response?.status,
       statusText: error?.response?.statusText,
+      // Sem headers: carregam o Authorization.
       config: {
         url: error?.config?.url,
         method: error?.config?.method,
-        headers: error?.config?.headers,
       },
     })
     throw error

@@ -13,7 +13,25 @@
  * Set com casing fixo.
  */
 
-import { isSensitiveKey, redact } from '../apiConfig'
+import { attachRequestConfig, isSensitiveKey, redact } from '../apiConfig'
+
+describe('attachRequestConfig', () => {
+    // Visto no logcat do aparelho em 18/12/2026: um `console.warn(err)` de upload que falhou sem rede imprimia
+    // `config.headers.Authorization` inteiro. O config continua no erro porque o refresh do 401 refaz a requisição.
+    const config = { url: '/services/upload-photos', headers: { Authorization: 'Bearer eyJh.eyJz.sig' } }
+
+    it('o refresh do 401 ainda lê o config da requisição', () => {
+        const erro = attachRequestConfig({ success: false }, config) as { config?: typeof config }
+        expect(erro.config).toBe(config)
+    })
+
+    it('o config não aparece quando o erro é logado ou serializado', () => {
+        const erro = attachRequestConfig({ success: false, response: { status: undefined } }, config)
+        expect(Object.keys(erro)).not.toContain('config')
+        expect(JSON.stringify(erro)).not.toContain('Bearer')
+        expect({ ...erro }).not.toHaveProperty('config')
+    })
+})
 
 describe('isSensitiveKey', () => {
     it.each([
