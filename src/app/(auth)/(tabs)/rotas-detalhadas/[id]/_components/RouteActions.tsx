@@ -81,7 +81,7 @@ export function RouteActions({ style }: RouteActionsProps) {
                     disabled={isStarting || outraRotaEmAndamento}
                 />
                 {outraRotaEmAndamento && (
-                    <Text preset="text13" color="gray600" textAlign="center" marginTop="y8">
+                    <Text preset="text13" color="gray600" textAlign="center" marginTop="y8" marginBottom="y8">
                         Você já tem uma rota em andamento. Conclua-a antes de iniciar outra.
                     </Text>
                 )}
