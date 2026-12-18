@@ -39,7 +39,7 @@ import type {
     RotaTabType,
 } from '../_types/rota.types'
 import type { DevolucaoRow, InsucessoRow, ParadaCountResult } from '../_utils'
-import { decidirInicio, isPreRouteFormRequiredError, preRotaHref } from '../_utils/preRota'
+import { decidirInicio, isPreRouteFormRequiredError, preRotaHref, temOutraEmAndamento } from '../_utils/preRota'
 
 // ============================================
 // TIPOS
@@ -130,6 +130,9 @@ export interface RotaContextType {
 
     /** Indica se há múltiplas paradas em andamento (aviso) */
     temMultiplasEmAndamento: boolean
+
+    /** O motorista já tem OUTRA rota em andamento: "Iniciar Rota" desabilitado */
+    outraRotaEmAndamento: boolean
 
     /** Tab ativa atual */
     aba: RotaTabType
@@ -332,6 +335,7 @@ export function RotaProvider({ children, routeId }: RotaProviderProps) {
     // enquanto houver OUTRA já em andamento (IN_PROGRESS). Esta tela é acessível por
     // notificação/lista, então o botão "Iniciar Rota" também precisa dessa validação.
     const { routings } = useFindMyActiveRoutings()
+    const outraRotaEmAndamento = temOutraEmAndamento(routeId, routings)
     // F2 item 14: com o formulário pré-rota pendente, abre o formulário em vez de iniciar.
     const iniciarRota = useCallback(() => {
         const decisao = decidirInicio({ routeId, routings, preRouteForm: routing?.preRouteForm })
@@ -387,6 +391,7 @@ export function RotaProvider({ children, routeId }: RotaProviderProps) {
         // Estados de UI
         nenhumAndamento,
         temMultiplasEmAndamento,
+        outraRotaEmAndamento,
         aba: 'andamento' as RotaTabType,
         setAba: () => {},
 
@@ -423,6 +428,7 @@ export function RotaProvider({ children, routeId }: RotaProviderProps) {
         devolucaoRows,
         nenhumAndamento,
         temMultiplasEmAndamento,
+        outraRotaEmAndamento,
         popupConcluirRota,
         setPopupConcluirRota,
         navigationPopup,

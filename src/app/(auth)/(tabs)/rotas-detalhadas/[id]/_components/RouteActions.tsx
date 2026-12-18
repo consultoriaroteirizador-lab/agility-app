@@ -7,7 +7,7 @@
  * @module rotas-detalhadas/components
  */
 
-import { Box, Button } from '@/components'
+import { Box, Button, Text } from '@/components'
 import { measure } from '@/theme'
 
 import { useRota } from '../_context/RotaContext'
@@ -56,6 +56,7 @@ export function RouteActions({ style }: RouteActionsProps) {
     const {
         routing,
         nenhumAndamento,
+        outraRotaEmAndamento,
         isStarting,
         isCompleting,
         iniciarRota,
@@ -77,8 +78,13 @@ export function RouteActions({ style }: RouteActionsProps) {
                 <Button
                     title={isStarting ? 'Iniciando...' : 'Iniciar Rota'}
                     onPress={iniciarRota}
-                    disabled={isStarting}
+                    disabled={isStarting || outraRotaEmAndamento}
                 />
+                {outraRotaEmAndamento && (
+                    <Text preset="text13" color="gray600" textAlign="center" marginTop="y8">
+                        Você já tem uma rota em andamento. Conclua-a antes de iniciar outra.
+                    </Text>
+                )}
             </Box>
         )
     }
