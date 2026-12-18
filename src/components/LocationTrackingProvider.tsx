@@ -9,6 +9,7 @@ import { RoutingStatus } from '@/domain/agility/routing/dto/types';
 import { useFindMyActiveRoutings } from '@/domain/agility/routing/useCase';
 import { useTrackingWebSocket } from '@/domain/agility/tracking';
 import type { DriverLocationUpdate } from '@/domain/agility/tracking';
+import { invalidateCoalesced } from '@/domain/agility/tracking/invalidateCoalesced';
 import { authAdapter } from '@/domain/Auth/authAdapter';
 import { KEY_DRIVER, KEY_ROUTINGS } from '@/domain/queryKeys';
 import { useAuthCredentialsService } from '@/services';
@@ -113,8 +114,9 @@ export function LocationTrackingProvider({ children }: { children: React.ReactNo
     // O que o gateway emitiu com o socket fora (`offer.available` em `user:<sub>`,
     // `routing_updated` em `:routings`) não volta: rotas e ofertas
     // (`[routings, 'broadcasting']`) recarregam ao reconectar.
+    // Agrupado com as releituras da tela da rota, que também chegam na reconexão.
     onReconnect: () => {
-      void queryClient.invalidateQueries({ queryKey: [KEY_ROUTINGS] });
+      invalidateCoalesced(queryClient, [[KEY_ROUTINGS]]);
     },
     // Token vencido: o gateway derrubou. Um GET autenticado (o motorista, sempre
     // montado aqui) toma 401 e o interceptor renova o token antes da retentativa.

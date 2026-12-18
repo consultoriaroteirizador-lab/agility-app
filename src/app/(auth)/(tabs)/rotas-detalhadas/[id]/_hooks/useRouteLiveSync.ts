@@ -11,17 +11,17 @@ import { useCallback, useEffect } from 'react'
 
 import { useQueryClient } from '@tanstack/react-query'
 
+import { invalidateCoalesced } from '@/domain/agility/tracking/invalidateCoalesced'
 import { useTrackingWebSocket } from '@/domain/agility/tracking/useCase/useTrackingWebSocket'
 import { routeLiveSyncKeys } from '@/domain/queryKeys'
 
 export function useRouteLiveSync(routeId: string | undefined) {
     const queryClient = useQueryClient()
 
+    // Agrupado: na reconexão o servidor reemite os últimos eventos, e cada um relia a rota inteira.
     const invalidate = useCallback(() => {
         if (!routeId) return
-        for (const queryKey of routeLiveSyncKeys(routeId)) {
-            void queryClient.invalidateQueries({ queryKey })
-        }
+        invalidateCoalesced(queryClient, routeLiveSyncKeys(routeId))
     }, [queryClient, routeId])
 
     const { connect, disconnect } = useTrackingWebSocket({
