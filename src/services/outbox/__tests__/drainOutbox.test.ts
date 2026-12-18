@@ -1,4 +1,4 @@
-import { drainOutbox, OutboxRefusal, registerOutboxHandler } from '../drainOutbox'
+import { drainOutbox, onDrainSettled, OutboxRefusal, registerOutboxHandler } from '../drainOutbox'
 import { createMemoryOutboxStore } from '../memoryOutboxStore'
 import { deleteOutboxFiles } from '../outboxFiles'
 import type { OutboxItem, OutboxStore } from '../outboxTypes'
@@ -41,6 +41,38 @@ describe('drainOutbox', () => {
     const [first] = await store.list('t:a')
     expect(first).toMatchObject({ id: '1', status: 'PENDING', attempts: 1 })
     expect(r.stoppedOnNetwork).toBe(true)
+  })
+
+  it('avisa o fim da drenagem uma vez, antes de ela resolver, também quando para por rede', async () => {
+    const store = createMemoryOutboxStore()
+    await seed(store, ['1', '2'])
+    const enviadosNoAviso: number[] = []
+    const stop = onDrainSettled(() => enviadosNoAviso.push(handler.mock.calls.length))
+    try {
+      await drainOutbox('t:a', store)
+      expect(enviadosNoAviso).toEqual([2])
+
+      await seed(store, ['3', '4'])
+      handler.mockRejectedValueOnce({ error: { code: 'AU-000' } })
+      const r = await drainOutbox('t:a', store)
+      expect(r.stoppedOnNetwork).toBe(true)
+      expect(enviadosNoAviso).toEqual([2, 3])
+    } finally {
+      stop()
+    }
+  })
+
+  it('um ouvinte que lança não derruba a drenagem', async () => {
+    const store = createMemoryOutboxStore()
+    await seed(store, ['1'])
+    const stop = onDrainSettled(() => {
+      throw new Error('ouvinte com defeito')
+    })
+    try {
+      await expect(drainOutbox('t:a', store)).resolves.toEqual({ sent: 1, failed: 0, stoppedOnNetwork: false })
+    } finally {
+      stop()
+    }
   })
 
   it.each([401, 408, 429])('%i mantém o item PENDING, conta a tentativa e para a drenagem', async status => {

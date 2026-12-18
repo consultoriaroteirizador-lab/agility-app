@@ -231,6 +231,29 @@ describe('handler das ações da rota', () => {
     },
   )
 
+  it('várias ações na mesma drenagem: relê cada chave uma vez só, no fim', async () => {
+    // No aparelho em 18/12/2026, cada uma das 11 ações relia a rota inteira: ~620 GETs em 3,5 min, e o
+    // servidor de dev demorava até 41 s para responder o próprio envio da fila.
+    const invalidate = jest.spyOn(qc, 'invalidateQueries')
+    let invalidacoesDuranteOEnvio = 0
+    mockPost.mockImplementation(async () => {
+      invalidacoesDuranteOEnvio += invalidate.mock.calls.length
+      return synced('APPLIED')
+    })
+    await enqueueRouteAction(qc, { kind: 'SERVICE_START', routingId: 'r1', serviceId: 's1', payload: {} }, OWNER)
+    await enqueueRouteAction(qc, { kind: 'SERVICE_ATTENDANCE', routingId: 'r1', serviceId: 's1', payload: {} }, OWNER)
+    await enqueueRouteAction(qc, { kind: 'SERVICE_COMPLETION', routingId: 'r1', serviceId: 's1', payload: {} }, OWNER)
+    invalidate.mockClear()
+    await drainOutbox(OWNER, mockStore)
+
+    expect(mockPost).toHaveBeenCalledTimes(3)
+    expect(invalidacoesDuranteOEnvio).toBe(0)
+    const keys = invalidate.mock.calls.map(c => JSON.stringify(c[0]?.queryKey))
+    expect(keys.filter(k => k === JSON.stringify(['routings', 'r1']))).toHaveLength(1)
+    expect(new Set(keys).size).toBe(keys.length)
+    expect((qc.getQueryData(['services', 's1']) as { result: object }).result).not.toHaveProperty('__pendingSync')
+  })
+
   it('conclusão e insucesso também invalidam o dinheiro, como no online', async () => {
     const invalidate = jest.spyOn(qc, 'invalidateQueries')
     await enqueueRouteAction(qc, { kind: 'SERVICE_COMPLETION', routingId: 'r1', serviceId: 's1', payload: {} }, OWNER)

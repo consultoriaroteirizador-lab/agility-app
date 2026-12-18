@@ -97,6 +97,30 @@ interface InFlightDrain {
 }
 const inFlight = new Map<string, InFlightDrain>()
 
+const settledListeners = new Set<() => void>()
+
+/**
+ * Chamado ao fim de cada drenagem (com ou sem envio, parada por rede ou não), antes de a promise dela resolver.
+ * É onde o handler relê o servidor de uma vez: reler a cada item fazia a sincronização disputar o servidor com
+ * as próprias leituras. Devolve a função que desfaz o registro.
+ */
+export function onDrainSettled(listener: () => void): () => void {
+  settledListeners.add(listener)
+  return () => {
+    settledListeners.delete(listener)
+  }
+}
+
+function notifyDrainSettled(): void {
+  for (const listener of settledListeners) {
+    try {
+      listener()
+    } catch {
+      // um ouvinte com defeito não pode travar a fila nem os outros ouvintes
+    }
+  }
+}
+
 async function run(owner: string, store: OutboxStore, isCurrent: () => boolean): Promise<DrainResult> {
   const result: DrainResult = { sent: 0, failed: 0, stoppedOnNetwork: false }
   const items = await store.list(owner)
@@ -165,15 +189,19 @@ export function drainOutbox(
   const entry: InFlightDrain = { promise: Promise.resolve({ sent: 0, failed: 0, stoppedOnNetwork: false }), isCurrent, again: false }
   const runUntilSettled = async (): Promise<DrainResult> => {
     const total: DrainResult = { sent: 0, failed: 0, stoppedOnNetwork: false }
-    do {
-      entry.again = false
-      const r = await run(owner, store, isCurrent)
-      total.sent += r.sent
-      total.failed += r.failed
-      total.stoppedOnNetwork = r.stoppedOnNetwork
-      // Parou por rede: o próximo gatilho (rede voltando, primeiro plano) drena; repetir agora só falharia de novo.
-      if (r.stoppedOnNetwork) break
-    } while (entry.again && isCurrent())
+    try {
+      do {
+        entry.again = false
+        const r = await run(owner, store, isCurrent)
+        total.sent += r.sent
+        total.failed += r.failed
+        total.stoppedOnNetwork = r.stoppedOnNetwork
+        // Parou por rede: o próximo gatilho (rede voltando, primeiro plano) drena; repetir agora só falharia de novo.
+        if (r.stoppedOnNetwork) break
+      } while (entry.again && isCurrent())
+    } finally {
+      notifyDrainSettled()
+    }
     return total
   }
   const promise: Promise<DrainResult> = previous

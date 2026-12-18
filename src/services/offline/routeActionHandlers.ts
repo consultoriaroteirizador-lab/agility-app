@@ -6,7 +6,7 @@ import { mensagemDaApi } from '@/api/apiErrorMessage'
 import type { BaseResponse } from '@/api/baseResponse'
 import { uploadServicePhotoUris, uploadSignature } from '@/domain/agility/service/serviceUploadUtils'
 import { KEY_ROUTINGS, KEY_SERVICES, moneyChangedKeys, routeStopChangedKeys } from '@/domain/queryKeys'
-import { OutboxRefusal, registerOutboxHandler, tentarDeNovo } from '@/services/outbox/drainOutbox'
+import { onDrainSettled, OutboxRefusal, registerOutboxHandler, tentarDeNovo } from '@/services/outbox/drainOutbox'
 import type { OutboxItem } from '@/services/outbox/outboxTypes'
 
 import { ROUTE_ACTION_KINDS, settleRouteAction, type RouteActionKind } from './localProjection'
@@ -114,10 +114,28 @@ async function postAction(item: OutboxItem, saved: RouteActionOutboxPayload, pay
 }
 
 /** As mesmas chaves que a tela invalida depois de mexer na parada; conclusões também mexem no dinheiro. */
-function invalidateAfter(qc: QueryClient, kind: RouteActionKind, saved: RouteActionOutboxPayload): void {
+function keysAfter(kind: RouteActionKind, saved: RouteActionOutboxPayload): readonly unknown[][] {
   const keys = routeStopChangedKeys(saved.routingId, saved.serviceId)
   if (kind === 'ROUTING_START' || kind === 'ROUTING_COMPLETE') keys.push([KEY_ROUTINGS, 'my-routings'])
   if (kind === 'SERVICE_COMPLETION' || kind === 'SERVICE_OCCURRENCE' || kind === 'ROUTING_COMPLETE') keys.push(...moneyChangedKeys())
+  return keys
+}
+
+/**
+ * O que a drenagem em curso já resolveu: as projeções a tirar e as chaves a reler. Sai tudo de uma vez quando a
+ * drenagem termina (`onDrainSettled`). Reler a cada item fazia 11 ações virarem ~620 GETs, que disputavam o servidor
+ * com o próprio envio da fila (medido no aparelho em 18/12/2026). Até lá a tela segue com a projeção local.
+ */
+interface SettleBatch {
+  itemIds: string[]
+  keys: Map<string, unknown[]>
+}
+
+function flushSettled(qc: QueryClient, batch: SettleBatch): void {
+  const itemIds = batch.itemIds.splice(0)
+  const keys = [...batch.keys.values()]
+  batch.keys.clear()
+  for (const id of itemIds) settleRouteAction(qc, id)
   for (const queryKey of keys) void qc.invalidateQueries({ queryKey })
 }
 
@@ -152,12 +170,12 @@ async function recordNotices(qc: QueryClient, item: OutboxItem, saved: RouteActi
  * juntada, superada por um fato, já igual, em conflito para a central, ou sem efeito). Em sucesso e em recusa, a
  * projeção sai e as chaves da rota são relidas; o que vale passa a ser o servidor.
  */
-async function sendRouteAction(qc: QueryClient, item: OutboxItem): Promise<void> {
+async function sendRouteAction(qc: QueryClient, batch: SettleBatch, item: OutboxItem): Promise<void> {
   const kind = item.kind as RouteActionKind
   const saved = item.payload as RouteActionOutboxPayload
   const settle = () => {
-    settleRouteAction(qc, item.id)
-    invalidateAfter(qc, kind, saved)
+    batch.itemIds.push(item.id)
+    for (const key of keysAfter(kind, saved)) batch.keys.set(JSON.stringify(key), key)
   }
 
   let result: DriverSyncResult
@@ -180,9 +198,14 @@ async function sendRouteAction(qc: QueryClient, item: OutboxItem): Promise<void>
 }
 
 /** Registra o envio dos 8 tipos de ação da rota na fila. Chamar antes da primeira drenagem. */
+let stopFlushing: (() => void) | undefined
+
 export function registerRouteActionHandlers(qc: QueryClient): void {
+  const batch: SettleBatch = { itemIds: [], keys: new Map() }
+  stopFlushing?.()
+  stopFlushing = onDrainSettled(() => flushSettled(qc, batch))
   for (const kind of ROUTE_ACTION_KINDS) {
-    registerOutboxHandler(kind, item => sendRouteAction(qc, item), {
+    registerOutboxHandler(kind, item => sendRouteAction(qc, batch, item), {
       // A recusa do sync vem em pt-BR do back ("Parada não pertence à sua rota."): o histórico mostra ela.
       failureMessage: error => mensagemDaApi(error, SEM_ENVIO),
     })
