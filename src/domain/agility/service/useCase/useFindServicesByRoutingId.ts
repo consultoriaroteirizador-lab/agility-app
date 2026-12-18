@@ -1,19 +1,23 @@
 import { useEffect } from 'react'
 
-import { useQuery } from '@tanstack/react-query'
+import { onlineManager, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { orderOccurrenceReasonService } from '@/domain/agility/order-occurrence-reason/orderOccurrenceReasonService'
-import { KEY_SERVICES } from '@/domain/queryKeys'
+import { KEY_OCCURRENCE_REASONS, KEY_SERVICES } from '@/domain/queryKeys'
 import { tentarDeNovoSeCaiuARede } from '@/services/network/queryRetry'
 import { saveOccurrenceReasonsMirror } from '@/services/storage/occurrenceReasonsStorage'
 import { clearStaleParadaDrafts } from '@/services/storage/paradaDraftStorage'
 
 import { serviceService } from '../serviceService'
 
+/** Validade do aquecimento dos motivos: a tela de insucesso relê a lista ao abrir (`useFindOccurrenceReasons`). */
+const REASONS_WARM_FRESH_MS = 5 * 60_000
+
 export function useFindServicesByRoutingId(
     routingId: string | undefined,
     options?: { refetchIntervalMs?: number },
 ) {
+    const queryClient = useQueryClient()
     const { data, isLoading, isError, refetch, isRefetching } = useQuery({
         queryKey: [KEY_SERVICES, 'routing', routingId],
         queryFn: () => serviceService.findByRoutingId(routingId!),
@@ -38,28 +42,24 @@ export function useFindServicesByRoutingId(
         if (activeIds.length === 0) return
         void clearStaleParadaDrafts(activeIds)
 
-        // Warm do catálogo de motivos de insucesso (mirror local) ao abrir a rota, para
-        // ter os motivos disponíveis offline na hora da entrega. Best-effort: falha aqui
-        // não pode quebrar o carregamento da rota — em caso de erro (ex. offline), o
-        // fluxo de insucesso cai pro mirror já salvo (se houver).
-        void orderOccurrenceReasonService.findAllActive('LAST_MILE')
-            .then(res => {
-                const list = res.result ?? []
-                if (list.length) void saveOccurrenceReasonsMirror(list, 'LAST_MILE')
+        // Warm do catálogo de motivos (espelho local) ao abrir a rota, para o insucesso offline: LAST_MILE na entrega,
+        // TRANSFER na conferência do CD na malha (não dá para saber barato se a rota tem trecho de transferência).
+        // Pela chave da query e com validade: este hook está montado em várias telas ao mesmo tempo e o efeito roda a
+        // cada mudança na lista de paradas, e direto na API isso virava 12 a 14 buscas por mudança. Sem rede não tenta:
+        // o insucesso usa o espelho já guardado.
+        if (!onlineManager.isOnline()) return
+        for (const context of ['LAST_MILE', 'TRANSFER'] as const) {
+            void queryClient.prefetchQuery({
+                queryKey: [KEY_OCCURRENCE_REASONS, context],
+                queryFn: async () => {
+                    const list = (await orderOccurrenceReasonService.findAllActive(context)).result ?? []
+                    if (list.length) void saveOccurrenceReasonsMirror(list, context)
+                    return list
+                },
+                staleTime: REASONS_WARM_FRESH_MS,
             })
-            .catch(() => { /* offline: usa o mirror existente */ })
-
-        // Warm do catálogo de motivos TRANSFER (conferência do CD na malha).
-        // Não dá pra distinguir barato aqui se a rota tem trecho de transferência,
-        // então warma sempre — best-effort e barato (mesmo padrão acima); em rotas
-        // sem malha o mirror TRANSFER só fica sem uso.
-        void orderOccurrenceReasonService.findAllActive('TRANSFER')
-            .then(res => {
-                const list = res.result ?? []
-                if (list.length) void saveOccurrenceReasonsMirror(list, 'TRANSFER')
-            })
-            .catch(() => { /* offline: usa o mirror existente */ })
-    }, [routingId, services])
+        }
+    }, [routingId, services, queryClient])
 
     return {
         services,
