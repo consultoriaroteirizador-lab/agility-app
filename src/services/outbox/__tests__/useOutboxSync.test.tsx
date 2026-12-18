@@ -166,11 +166,38 @@ describe('nova tentativa depois de parar por rede', () => {
     expect(drain).toHaveBeenCalledTimes(4)
   })
 
-  it('sem rede: não agenda (quem drena é a rede voltando)', async () => {
-    onlineManager.setOnline(false)
-    drain.mockResolvedValue(PAROU)
+  it('parou por rede e o aparelho ficou sem rede: não agenda (quem drena é a rede voltando)', async () => {
+    drain.mockImplementation(async () => {
+      onlineManager.setOnline(false)
+      return PAROU
+    })
     await montar()
+    expect(drain).toHaveBeenCalledTimes(1)
     await passar(120_000)
+    expect(drain).toHaveBeenCalledTimes(1)
+  })
+
+  it('sem rede não tenta: nem ao abrir, nem a cada ação enfileirada', async () => {
+    // No aparelho em 18/12/2026, cada ação feita offline disparava uma drenagem que falhava na hora e somava uma
+    // tentativa ao primeiro item da fila (13 vezes numa rota).
+    onlineManager.setOnline(false)
+    await montar()
+    await act(async () => {
+      requestOutboxDrain()
+      requestOutboxDrain()
+    })
+    await passar(120_000)
+    expect(drain).not.toHaveBeenCalled()
+  })
+
+  it('a rede voltando pelo onlineManager drena (também quando a reconferência corrige um "sem rede" errado)', async () => {
+    drain.mockResolvedValue(ENVIOU)
+    onlineManager.setOnline(false)
+    await montar()
+    expect(drain).not.toHaveBeenCalled()
+    await act(async () => {
+      onlineManager.setOnline(true)
+    })
     expect(drain).toHaveBeenCalledTimes(1)
   })
 

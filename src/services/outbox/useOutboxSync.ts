@@ -33,7 +33,8 @@ export function esperaDaTentativa(n: number): number {
  *
  * Quando a drenagem para por rede com o aparelho dizendo que tem rede (sinal fraco, servidor lento), nenhum desses
  * gatilhos vem: ela agenda sozinha uma nova tentativa (`esperaDaTentativa`), e a espera volta ao começo quando um
- * envio passa. Sem rede não agenda: quem drena é o aviso de que a conexão voltou.
+ * envio passa. Sem rede não tenta nem agenda: quem drena é o aviso de que a conexão voltou (expo-network ou o
+ * onlineManager). Wi-Fi sem internet conta como rede: aí a tentativa sai e cai no agendamento acima.
  */
 export function useOutboxSync(): void {
   const owner = useOutboxOwner()
@@ -46,6 +47,12 @@ export function useOutboxSync(): void {
     const drain = () => {
       if (timer) clearTimeout(timer)
       timer = undefined
+      // Sem rede não tenta: falharia na hora e somaria uma tentativa ao primeiro item a cada ação feita offline.
+      // Confere a rede (o aviso do Android pode estar errado); se ela estiver lá, o onlineManager muda e drena.
+      if (!onlineManager.isOnline()) {
+        reconferirRede()
+        return
+      }
       drainOutbox(owner, undefined, { isCurrent: () => current })
         .then(result => {
           if (!current) return
@@ -64,6 +71,14 @@ export function useOutboxSync(): void {
     drain()
 
     const unsubscribeRequests = subscribeOutboxDrainRequests(drain)
+
+    // A rede voltando pelo estado do app: cobre a reconferência que corrige um "sem rede" errado, que não passa
+    // pelo aviso do expo-network abaixo.
+    const unsubscribeOnline = onlineManager.subscribe(online => {
+      if (!online) return
+      tentativa = 0
+      drain()
+    })
 
     const appState = AppState.addEventListener('change', state => {
       if (state === 'active') drain()
@@ -85,6 +100,7 @@ export function useOutboxSync(): void {
       current = false
       if (timer) clearTimeout(timer)
       unsubscribeRequests()
+      unsubscribeOnline()
       appState.remove()
       network?.remove()
     }
