@@ -155,13 +155,23 @@ describe('useRouteActions sem rede (Task 11)', () => {
         }
     });
 
-    it('online, concluir com recusa do servidor: não enfileira e mostra o toast de hoje', async () => {
-        mockCompleteRouting.mockImplementation(() => mockCompleteOpts.onError?.({ success: false, error: { message: 'x' }, response: { status: 400 } }));
+    it('online, concluir com recusa do servidor: não enfileira e o toast mostra o motivo do servidor', async () => {
+        const recusa = { success: false, error: { message: 'Finalize as paradas da rota antes de concluí-la.' }, response: { status: 409 } };
+        mockCompleteRouting.mockImplementation(() => mockCompleteOpts.onError?.(recusa));
         await act(async () => {
             acoes.completeRoute();
         });
 
         expect(mockEnqueue).not.toHaveBeenCalled();
+        expect(mockShowToast).toHaveBeenCalledWith({ message: 'Finalize as paradas da rota antes de concluí-la.', type: 'error' });
+    });
+
+    it('online, concluir com erro sem mensagem: mantém o texto genérico', async () => {
+        mockCompleteRouting.mockImplementation(() => mockCompleteOpts.onError?.({ success: false, response: { status: 400 } }));
+        await act(async () => {
+            acoes.completeRoute();
+        });
+
         expect(mockShowToast).toHaveBeenCalledWith({ message: 'Não foi possível concluir a rota. Tente novamente.', type: 'error' });
     });
 });
