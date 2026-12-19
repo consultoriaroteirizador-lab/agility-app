@@ -288,7 +288,8 @@ export function useRouteActions(
                 return
             }
             console.error('[useRouteActions] Erro ao concluir rota:', error)
-            showToast({ message: 'Não foi possível concluir a rota. Tente novamente.', type: 'error' })
+            // A recusa diz o que fazer (ex.: 409 "Finalize as paradas da rota antes de concluí-la."); o genérico é só sem texto.
+            showToast({ message: mensagemDaApi(error, 'Não foi possível concluir a rota. Tente novamente.'), type: 'error' })
             onCompleteError?.(error)
         },
     })
