@@ -9,6 +9,21 @@ interface Pending {
 
 const pending = new WeakMap<QueryClient, Pending>()
 
+/** `prefix` cobre `key` quando é mais curta e igual a ela elemento a elemento: invalidar `prefix` já relê `key`. */
+function covers(prefix: readonly unknown[], key: readonly unknown[]): boolean {
+    return prefix.length < key.length && prefix.every((part, i) => JSON.stringify(part) === JSON.stringify(key[i]))
+}
+
+/**
+ * Tira do lote as chaves já cobertas por um prefixo dele. Invalidar `['services']` e depois `['services', 'routing', id]`
+ * não relê duas vezes "a mesma coisa": a segunda cancela a busca que a primeira começou, sem abortar o HTTP, e busca
+ * de novo. Com o `['routings']` do LocationTrackingProvider e o `['services']` do useRouteLiveSync no mesmo lote, cada
+ * rota saía 2 vezes (aparelho, 20/12/2026).
+ */
+function withoutCoveredKeys(keys: readonly (readonly unknown[])[]): (readonly unknown[])[] {
+    return keys.filter(key => !keys.some(other => covers(other, key)))
+}
+
 /**
  * Relê as chaves no fim de uma janela curta, uma vez cada, juntando os pedidos que chegarem nela.
  *
@@ -24,7 +39,7 @@ export function invalidateCoalesced(qc: QueryClient, keys: readonly (readonly un
         pending.set(qc, created)
         setTimeout(() => {
             pending.delete(qc)
-            for (const queryKey of created.keys.values()) void qc.invalidateQueries({ queryKey: [...queryKey] })
+            for (const queryKey of withoutCoveredKeys([...created.keys.values()])) void qc.invalidateQueries({ queryKey: [...queryKey] })
         }, INVALIDATE_COALESCE_MS)
         entry = created
     }
