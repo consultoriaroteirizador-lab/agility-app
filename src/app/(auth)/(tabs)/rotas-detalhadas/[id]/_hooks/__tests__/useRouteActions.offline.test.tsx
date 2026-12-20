@@ -166,6 +166,31 @@ describe('useRouteActions sem rede (Task 11)', () => {
         expect(mockShowToast).toHaveBeenCalledWith({ message: 'Finalize as paradas da rota antes de concluí-la.', type: 'error' });
     });
 
+    it('online, concluir com recusa do servidor: fecha o popup para o motorista ler o motivo no toast', async () => {
+        const recusa = { success: false, error: { message: 'Finalize as paradas da rota antes de concluí-la.' }, response: { status: 409 } };
+        mockCompleteRouting.mockImplementation(() => mockCompleteOpts.onError?.(recusa));
+        act(() => acoes.setPopupConcluirRota(true));
+        await act(async () => {
+            acoes.completeRoute();
+        });
+
+        expect(acoes.popupConcluirRota).toBe(false);
+        expect(onRouteCompleted).not.toHaveBeenCalled();
+    });
+
+    it('concluir sem rede e a fila falha ao gravar: fecha o popup e mostra o erro', async () => {
+        onlineManager.setOnline(false);
+        mockEnqueue.mockRejectedValueOnce(new Error('disco cheio'));
+        act(() => acoes.setPopupConcluirRota(true));
+        await act(async () => {
+            acoes.completeRoute();
+        });
+
+        expect(acoes.popupConcluirRota).toBe(false);
+        expect(onRouteCompleted).not.toHaveBeenCalled();
+        expect(mockShowToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
+    });
+
     it('online, concluir com erro sem mensagem: mantém o texto genérico', async () => {
         mockCompleteRouting.mockImplementation(() => mockCompleteOpts.onError?.({ success: false, response: { status: 400 } }));
         await act(async () => {

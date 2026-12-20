@@ -243,6 +243,8 @@ export function useRouteActions(
         try {
             await queueRouteAction({ kind: 'ROUTING_COMPLETE', routingId: rotaId, payload: {}, occurredAt: toqueConclusao.current })
         } catch (error) {
+            // Fecha o popup: aberto, ele cobre o toast e o motorista não lê o motivo.
+            setPopupConcluirRota(false)
             showToast({ message: mensagemDaApi(error, 'Não foi possível concluir a rota. Tente novamente.'), type: 'error' })
             onCompleteError?.(error)
             return
@@ -289,6 +291,8 @@ export function useRouteActions(
             }
             console.error('[useRouteActions] Erro ao concluir rota:', error)
             // A recusa diz o que fazer (ex.: 409 "Finalize as paradas da rota antes de concluí-la."); o genérico é só sem texto.
+            // Fecha o popup antes: aberto, ele cobre o toast e o motorista só vê o pedido de concluir de novo.
+            setPopupConcluirRota(false)
             showToast({ message: mensagemDaApi(error, 'Não foi possível concluir a rota. Tente novamente.'), type: 'error' })
             onCompleteError?.(error)
         },
