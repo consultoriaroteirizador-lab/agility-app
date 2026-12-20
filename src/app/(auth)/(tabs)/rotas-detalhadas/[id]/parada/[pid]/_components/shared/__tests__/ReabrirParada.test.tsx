@@ -22,10 +22,14 @@ jest.mock('@/components/Icon/LocalIcon', () => ({ LocalIcon: () => null }));
 jest.mock('@expo/vector-icons', () => ({ Ionicons: () => null }));
 
 const mockReopen = jest.fn();
+let mockReopenOpts: { onSuccess?: () => void; onError?: (e: unknown) => void } = {};
 let mockRoutingStatus: string | undefined = 'IN_PROGRESS';
 jest.mock('@/domain/agility/routing/useCase', () => ({
     useFindOneRouting: () => ({ routing: mockRoutingStatus ? { status: mockRoutingStatus } : null }),
-    useReopenStop: () => ({ reopenStop: mockReopen, isLoading: false }),
+    useReopenStop: (opts: typeof mockReopenOpts) => {
+        mockReopenOpts = opts;
+        return { reopenStop: mockReopen, isLoading: false };
+    },
 }));
 const mockShowToast = jest.fn();
 jest.mock('@/services/Toast/useToast', () => ({ useToastService: () => ({ showToast: mockShowToast }) }));
@@ -98,6 +102,17 @@ describe('ReabrirParada sem rede (Task 11)', () => {
 
         expect(mockReopen).not.toHaveBeenCalled();
         expect(mockShowToast).toHaveBeenCalledWith({ message: 'Disponível só com internet.', type: 'error' });
+        expect(tree.root.findAll((n) => n.props.testID === 'modal-reabrir')).toHaveLength(0);
+    });
+
+    it('sucesso: fecha a confirmação e avisa que a parada foi para o fim da rota', () => {
+        const tree = render();
+        act(() => botao(tree)[0].props.onPress());
+        act(() => tree.root.findByProps({ testID: 'modal-reabrir' }).props.onPress());
+
+        act(() => mockReopenOpts.onSuccess?.());
+
+        expect(mockShowToast).toHaveBeenCalledWith({ message: 'Parada reaberta. Ela está agora no fim da rota.', type: 'success' });
         expect(tree.root.findAll((n) => n.props.testID === 'modal-reabrir')).toHaveLength(0);
     });
 });
