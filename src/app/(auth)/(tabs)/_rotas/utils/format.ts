@@ -1,4 +1,4 @@
-import { format, formatDistanceToNowStrict, isToday, isTomorrow } from 'date-fns';
+import { format, formatDistanceStrict, isToday, isTomorrow } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 
 import type { RoutingResponse } from '@/domain/agility/routing/dto';
@@ -73,11 +73,17 @@ export function formatRouteSchedule(
     return formatRouteDate(route.date);
 }
 
-/** Tempo decorrido desde um instante: "há 25 min". null quando a data é inválida. */
-export function formatRelativeSince(value: DateInput): string | null {
+/**
+ * Tempo decorrido entre um instante e `now`: "há 25 minutos". null quando a data
+ * é inválida. Menos de um minuto, ou instante no futuro (relógio do aparelho atrás
+ * do servidor), vira "agora": quem chama atualiza `now` por minuto (`useNow`), e
+ * "há 1 segundo" / "em 4 segundos" ficariam parados na tela.
+ */
+export function formatRelativeSince(value: DateInput, now: Date = new Date()): string | null {
     const date = toDate(value);
     if (!date) return null;
-    return formatDistanceToNowStrict(date, { addSuffix: true, locale: ptBR });
+    if (now.getTime() - date.getTime() < 60_000) return 'agora';
+    return formatDistanceStrict(date, now, { addSuffix: true, locale: ptBR });
 }
 
 /** Duração legível: <60 → "45 min"; senão "1h20" / "2h" (sem minutos quebrados). */

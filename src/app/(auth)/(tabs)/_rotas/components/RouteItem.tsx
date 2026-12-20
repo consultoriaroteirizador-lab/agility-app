@@ -6,6 +6,7 @@ import type { IconNameMaterial } from '@/components/Icon/Icon';
 import type { RoutingResponse } from '@/domain/agility/routing/dto';
 import { RoutingStatus } from '@/domain/agility/routing/dto/types';
 import { pluralize } from '@/functions';
+import { useNow } from '@/hooks';
 import { measure } from '@/theme';
 import type { ThemeColors } from '@/theme/theme';
 
@@ -108,6 +109,7 @@ interface RouteItemProps {
 function RouteItemComponent({ route, onPress }: RouteItemProps) {
     const status = getStatusVisual(route.status);
     const isInProgress = route.status === RoutingStatus.IN_PROGRESS;
+    const now = useNow(60_000);
 
     // Trecho de transferência não tem paradas de entrega (totalServices = 0). O que
     // importa é o lote sendo levado → mostramos "N pedidos" em vez de "0 paradas".
@@ -127,7 +129,10 @@ function RouteItemComponent({ route, onPress }: RouteItemProps) {
     const price = formatCurrency(route.totalValue);
 
     // Rota em andamento mostra "Iniciada há X"; as demais mostram o rótulo.
-    const startedSince = isInProgress ? formatRelativeSince(route.startedAt) : null;
+    // `now` anda por minuto: sem ele o rótulo congelava no primeiro desenho do card
+    // ("Iniciada há 1 segundo" 25 min depois). Passado como argumento para o React
+    // Compiler enxergar a dependência.
+    const startedSince = isInProgress ? formatRelativeSince(route.startedAt, now) : null;
     const statusLine = startedSince ? `Iniciada ${startedSince}` : status.label;
 
     const handlePress = () => {

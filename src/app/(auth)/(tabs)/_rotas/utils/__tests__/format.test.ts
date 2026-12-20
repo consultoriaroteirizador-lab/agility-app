@@ -1,4 +1,24 @@
-import { formatRouteSchedule } from '../format';
+import { formatRelativeSince, formatRouteSchedule } from '../format';
+
+describe('formatRelativeSince', () => {
+    const now = new Date('2026-12-20T03:30:00.000Z');
+
+    it('mede a partir do instante recebido, não do relógio de quando o card desenhou', () => {
+        expect(formatRelativeSince('2026-12-20T03:05:00.000Z', now)).toBe('há 25 minutos');
+    });
+
+    it('instante no futuro (relógio do aparelho atrás do servidor) vira "agora", nunca "em 4 segundos"', () => {
+        expect(formatRelativeSince('2026-12-20T03:30:04.000Z', now)).toBe('agora');
+    });
+
+    it('menos de um minuto vira "agora": o tique é por minuto, "há 1 segundo" ficaria parado na tela', () => {
+        expect(formatRelativeSince('2026-12-20T03:29:59.000Z', now)).toBe('agora');
+    });
+
+    it('data inválida devolve null', () => {
+        expect(formatRelativeSince(null, now)).toBeNull();
+    });
+});
 
 /**
  * O rótulo de data do card precisa falar do MESMO campo que ordena a lista

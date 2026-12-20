@@ -49,6 +49,51 @@ function renderRoute(totalValue: number) {
 const textos = (tree: TestRenderer.ReactTestRenderer) =>
     tree.root.findAll((n) => typeof n.props.children === 'string').map((n) => n.props.children as string);
 
+describe('RouteItem — "Iniciada há X" anda com o relógio', () => {
+    beforeEach(() => {
+        jest.useFakeTimers({ now: new Date('2026-12-20T03:05:00.000Z') });
+    });
+    afterEach(() => {
+        jest.useRealTimers();
+    });
+
+    function renderEmAndamento(startedAt: string) {
+        const route = {
+            id: 'rota-1',
+            code: 'R-1',
+            status: RoutingStatus.IN_PROGRESS,
+            startedAt,
+            totalValue: 0,
+            totalServices: 3,
+        } as unknown as RoutingResponse;
+        let tree!: TestRenderer.ReactTestRenderer;
+        act(() => {
+            tree = TestRenderer.create(
+                <ThemeProvider theme={theme}>
+                    <RouteItem route={route} onPress={jest.fn()} />
+                </ThemeProvider>,
+            );
+        });
+        return tree;
+    }
+
+    it('25 minutos depois do início o card mostra "Iniciada há 25 minutos", sem re-render de fora', () => {
+        const tree = renderEmAndamento('2026-12-20T03:04:59.000Z');
+        expect(textos(tree)).toContain('Iniciada agora');
+
+        act(() => {
+            jest.advanceTimersByTime(25 * 60_000);
+        });
+
+        expect(textos(tree)).toContain('Iniciada há 25 minutos');
+    });
+
+    it('início no futuro (relógio do aparelho atrás) mostra "Iniciada agora"', () => {
+        const tree = renderEmAndamento('2026-12-20T03:05:04.000Z');
+        expect(textos(tree)).toContain('Iniciada agora');
+    });
+});
+
 describe('RouteItem — valor da rota', () => {
     it('totalValue em reais: R$ 850 aparece como R$ 850,00, não R$ 8,50', () => {
         const tree = renderRoute(850);

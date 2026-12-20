@@ -21,7 +21,9 @@ if (typeof FormData !== 'undefined' && typeof XMLHttpRequest !== 'undefined' && 
         console.warn('[web-smoke] FormData: nao converteu a uri em Blob', error);
       }
     }
-    return append.call(this, name, value, filename);
+    // Repassa os argumentos como vieram: campo de texto vem com 2, e o append do navegador com 3 exige Blob
+    // ("parameter 2 is not of type 'Blob'"), o que quebrava o envio de texto junto com foto.
+    return append.apply(this, arguments);
   };
   FormData.prototype.__webSmokeFiles = true;
 }
