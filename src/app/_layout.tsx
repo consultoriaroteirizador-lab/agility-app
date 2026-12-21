@@ -17,7 +17,7 @@ import { ModalError } from '@/components/ModalError/ModalError';
 import { Toast } from '@/components/Toast/Toast';
 import { useCheckVersion } from '@/domain/mobileVersion/useCase';
 import { useLoadFonts, useInvalidQueryLogout } from '@/hooks';
-import { goChanceTemporaryPasswordScreen, goHomeScreen, goLoginScreen, goRegisterAllowsBiometricScreen, goUpdateVersionScreen } from '@/routes/routesService';
+import { goHomeScreen, goLoginScreen, goRegisterAllowsBiometricScreen, goUpdateVersionScreen } from '@/routes/routesService';
 import { NotificationProvider, useAuthCredentialsService } from '@/services';
 import { AuthCredentialsProvider } from '@/services/authCredentials/Providers/AuthCredentialsProvider';
 import { setupOnlineManager } from '@/services/network/onlineManagerSetup';
@@ -32,7 +32,7 @@ setupOnlineManager();
 
 
 function InitialLayout() {
-  const { isLoading: isLoadingAuthStart, authCredentials, userAuth, userCredentialsCurrent } = useAuthCredentialsService();
+  const { isLoading: isLoadingAuthStart, authCredentials, userCredentialsCurrent } = useAuthCredentialsService();
   const { checkVersion } = useCheckVersion();
   const [forceUpdate, setForceUpdate] = useState(false);
   const [needsUpdate, setNeedsUpdate] = useState(false);
@@ -118,10 +118,6 @@ function InitialLayout() {
         goUpdateVersionScreen()
         return
       } else if (authCredentials) {
-        if (userAuth?.status === 'ACTIVE_WITH_TEMPORARY_PASSWORD') {
-          goChanceTemporaryPasswordScreen()
-          return
-        }
         // Navegar baseado no estado da biometria
         // Se userCredentialsCurrent existe E allowsBiometrics não é undefined → já decidiu sobre biometria
         if (userCredentialsCurrent && userCredentialsCurrent.allowsBiometrics !== undefined) {
@@ -144,7 +140,7 @@ function InitialLayout() {
 
     // Atualizar ref após navegação
     prevAuthCredentialsRef.current = authCredentials;
-  }, [authCredentials, userAuth, isLoadingAuthStart, forceUpdate, needsUpdate, userCredentialsCurrent, jaEstaNasAbas]);
+  }, [authCredentials, isLoadingAuthStart, forceUpdate, needsUpdate, userCredentialsCurrent, jaEstaNasAbas]);
 
   if (isLoadingAuthStart) {
     return <Box flex={1} alignItems='center' justifyContent='center'><ActivityIndicator /></Box>;

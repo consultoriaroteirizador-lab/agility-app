@@ -1,5 +1,5 @@
 export * from './formAliasSchema'
-export * from './formChangePasswordSchema'
+export * from './passwordRule'
 export * from './formDataUserSchema'
 export * from './formForgotPasswordSchema'
 export * from './formLoginSchema'

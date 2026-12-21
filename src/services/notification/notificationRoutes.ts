@@ -104,7 +104,6 @@ export const notificationRoutes: Record<string, (params?: any) => void> = {
 
     // Auth
     success: () => router.replace('/(auth)/SuccessScreen' as Href),
-    chanceTemporaryPassword: () => router.replace('/(auth)/ChanceTemporaryPasswordScreen' as Href),
     termAndConditions: () => router.navigate('/(auth)/TermAndConditionsScreen' as Href),
     registerAllowsBiometric: () => router.replace('/(auth)/RegisterAllowsBiometricScreen' as Href),
 
