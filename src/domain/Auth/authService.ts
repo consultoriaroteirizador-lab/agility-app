@@ -5,7 +5,7 @@ import { baseResponseAdapter } from "../../api/baseResponseAdapter";
 
 import { authAdapter } from "./authAdapter";
 import { authApi } from "./authAPI";
-import { AuthCredentials, AuthRequest, ChangePasswordRequest, ChangePasswordResponse, ForgotPasswordRequest, ForgotPasswordResponse } from "./authType";
+import { AuthCredentials, AuthRequest, ChangePasswordRequest, ChangePasswordResponse, FirstAccessPasswordRequest, FirstAccessPasswordResponse, ForgotPasswordRequest, ForgotPasswordResponse } from "./authType";
 
 async function signIn(request: AuthRequest): Promise<BaseResponse<AuthCredentials>> {
     const response = await authApi.login(request)
@@ -50,6 +50,11 @@ async function forgotPassword(request: ForgotPasswordRequest): Promise<BaseRespo
     return baseResponseAdapter.toBaseResponse(response, response.result!) as BaseResponse<ForgotPasswordResponse>;
 }
 
+async function firstAccessPassword(request: FirstAccessPasswordRequest): Promise<BaseResponse<FirstAccessPasswordResponse>> {
+    const response = await authApi.firstAccessPassword(request);
+    return baseResponseAdapter.toBaseResponse(response, response.result!) as BaseResponse<FirstAccessPasswordResponse>;
+}
+
 export const authService = {
     signIn,
     updateToken,
@@ -57,5 +62,6 @@ export const authService = {
     refreshToken,
     changePassword,
     forgotPassword,
+    firstAccessPassword,
 
 }

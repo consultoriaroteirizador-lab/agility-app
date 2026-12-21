@@ -29,12 +29,12 @@ export function goHomeScreen() {
 
 
 
-export function goChanceTemporaryPasswordScreen() {
-    try {
-        router.replace('/(auth)/ChanceTemporaryPasswordScreen')
-    } catch (error) {
-        router.push('/(auth)/ChanceTemporaryPasswordScreen')
-    }
+/**
+ * Primeiro acesso (senha provisória). Tela pública: o motorista ainda não tem sessão.
+ * `push`, para o voltar do Android retornar ao login.
+ */
+export function goFirstAccessPasswordScreen() {
+    router.push('/(public)/FirstAccessPasswordScreen');
 }
 
 export function goRegisterAllowsBiometricScreen() {

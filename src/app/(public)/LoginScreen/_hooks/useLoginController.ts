@@ -1,10 +1,13 @@
 // src/screens/Login/hooks/useLoginController.ts
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import * as LocalAuthentication from 'expo-local-authentication';
 
+import { AuthRequest } from '@/domain/Auth/authType';
+import { firstAccessFromLoginError, loginErrorMessage, setPendingFirstAccess } from '@/domain/Auth/firstAccess';
 import { useAuthSignIn } from '@/domain/Auth/useCases/useAuthSignIn';
 import { FormLoginSchema } from '@/formValidate/formLoginSchema';
+import { goFirstAccessPasswordScreen } from '@/routes/routesService';
 import { useAuthCredentialsService, useNotification, useTenantService } from '@/services';
 
 import { resolveCredentialsToSave, shouldPromptBiometric } from '../_utils/accountBiometrics';
@@ -50,9 +53,20 @@ export function useLoginController() {
         }
     }, [isLoadingCredentials, userCredentialsCurrent, userCredentialsList]);
 
-    const { signIn, isLoading: isLoadingSignIn } = useAuthSignIn({
+    // Última tentativa de login (usuário e empresa): o onError do mutation não recebe
+    // as variáveis, e o primeiro acesso precisa saber quem está entrando.
+    const lastSignInRef = useRef<AuthRequest | null>(null);
+
+    const { signIn: signInMutation, isLoading: isLoadingSignIn } = useAuthSignIn({
         onError: (error) => {
-            setMessageError(error.error?.message ?? 'Houve um erro no seu processamento');
+            // Senha provisória certa, falta trocar: abre "Defina sua nova senha".
+            const firstAccess = firstAccessFromLoginError(error, lastSignInRef.current);
+            if (firstAccess) {
+                setPendingFirstAccess(firstAccess);
+                goFirstAccessPasswordScreen();
+                return;
+            }
+            setMessageError(loginErrorMessage(error));
             setErrorTrigger(Date.now());
         },
         onSuccess: async (data, userAuthFromProfile) => {
@@ -96,6 +110,13 @@ export function useLoginController() {
             // baseado no estado de authCredentials e userCredentialsCurrent.allowsBiometrics
         },
     });
+
+    // Mesma identidade do `signIn` de antes (segue o do useAuthSignIn): o efeito da
+    // biometria, que depende dele, roda nas mesmas vezes que rodava.
+    const signIn = useCallback((request: AuthRequest) => {
+        lastSignInRef.current = request;
+        signInMutation(request);
+    }, [signInMutation]);
 
     // Biometric authentication logic (like Agility-App)
     useEffect(() => {

@@ -1,7 +1,6 @@
-import { useEffect, useState } from 'react';
-
 import { BoxProps } from '@shopify/restyle';
 
+import { passwordChecks } from '@/formValidate/passwordRule';
 import { measure, Theme } from '@/theme';
 
 import { Box } from '../BoxBackGround/BoxBackGround';
@@ -16,27 +15,9 @@ export function PasswordValidateUI({
   password,
   ...rest
 }: PasswordValidateUIProps) {
-  const [passwordValidation, setPasswordValidation] = useState({
-    length: false,
-    hasLowercase: false,
-    hasUppercase: false,
-    hasNumber: false,
-    hasSpecialChar: false,
-  });
-
-  const validatePassword = (password: string) => {
-    setPasswordValidation({
-      length: password.length >= 8 && password.length <= 16,
-      hasLowercase: /[a-z]/.test(password),
-      hasUppercase: /[A-Z]/.test(password),
-      hasNumber: /\d/.test(password),
-      hasSpecialChar: /[@$!%*?&#]/.test(password),
-    });
-  };
-
-  useEffect(() => {
-    validatePassword(password);
-  }, [password]);
+  // A mesma regra do zod e do backend (formValidate/passwordRule): o checklist
+  // fica todo verde exatamente quando a senha é aceita.
+  const passwordValidation = passwordChecks(password);
 
   return (
     <Box {...rest}>
@@ -47,7 +28,7 @@ export function PasswordValidateUI({
           color={passwordValidation.length ? 'greenSuccess' : 'redError'}
         />
         <Text color="gray300" preset="textParagraphSuperSmall">
-          De 8 a 16 caracteres
+          De 8 a 64 caracteres
         </Text>
       </Box>
       <Box flexDirection="row" alignItems="center" gap="x4">
@@ -78,18 +59,6 @@ export function PasswordValidateUI({
         />
         <Text color="gray300" preset="textParagraphSuperSmall">
           Número
-        </Text>
-      </Box>
-      <Box flexDirection="row" alignItems="center" gap="x4">
-        <LocalIcon
-          iconName={passwordValidation.hasSpecialChar ? 'check' : 'circleClose'}
-          size={measure.x10}
-          color={
-            passwordValidation.hasSpecialChar ? 'greenSuccess' : 'redError'
-          }
-        />
-        <Text color="gray300" preset="textParagraphSuperSmall">
-          Símbolo (@$!%*?&#)
         </Text>
       </Box>
     </Box>

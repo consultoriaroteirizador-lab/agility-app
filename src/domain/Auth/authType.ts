@@ -40,6 +40,16 @@ export type ChangePasswordResponse = {
     success: boolean;
 }
 
+export type FirstAccessPasswordRequest = {
+    setupToken: string;
+    newPassword: string;
+}
+
+export type FirstAccessPasswordResponse = {
+    message: string;
+    success: boolean;
+}
+
 export type ForgotPasswordRequest = {
     email: string;
     tenantCode?: string;
