@@ -40,10 +40,13 @@ export function useFirstAccessPasswordController() {
     }, [pending]);
 
     const { signIn, isLoading: isLoadingSignIn } = useAuthSignIn({
-        onError: (error) => {
+        // A senha JÁ foi trocada; só o login automático falhou. A mensagem do back
+        // ("Credenciais inválidas", "Sem conexão") faria o motorista achar que a troca
+        // falhou e tentar a senha provisória de novo.
+        onError: () => {
             clearPendingFirstAccess();
             showToast({
-                message: error.error?.message ?? 'Senha definida. Entre com a nova senha.',
+                message: 'Senha definida. Entre com a nova senha.',
                 position: 'center',
                 type: 'error',
             });

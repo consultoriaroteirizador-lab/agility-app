@@ -154,13 +154,20 @@ it('token vencido: avisa e volta ao login para entrar de novo com a senha provis
     expect(getPendingFirstAccess()).toBeNull();
 });
 
-it('senha trocada mas o login falhou: volta ao login avisando', async () => {
+it.each([
+    ['Credenciais inválidas'],
+    ['Sem conexão com o servidor.'],
+])('senha trocada mas o login automático falhou (%s): diz que a senha foi definida e volta ao login', async (msgDoBack) => {
     setPendingFirstAccess(PENDING);
     render();
 
-    act(() => signInOptions.onError({ success: false, error: { message: 'Sem conexão com o servidor.' } }));
+    act(() => signInOptions.onError({ success: false, error: { message: msgDoBack } }));
 
-    expect(mockShowToast).toHaveBeenCalledWith(expect.objectContaining({ message: 'Sem conexão com o servidor.' }));
+    // A troca deu certo: a mensagem do back faria o motorista achar que ela falhou.
+    expect(mockShowToast).toHaveBeenCalledWith(
+        expect.objectContaining({ message: 'Senha definida. Entre com a nova senha.' }),
+    );
+    expect(mockShowToast).not.toHaveBeenCalledWith(expect.objectContaining({ message: msgDoBack }));
     expect(mockGoLogin).toHaveBeenCalled();
     expect(getPendingFirstAccess()).toBeNull();
 });
