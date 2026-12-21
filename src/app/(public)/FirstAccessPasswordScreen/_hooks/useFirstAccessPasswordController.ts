@@ -48,7 +48,8 @@ export function useFirstAccessPasswordController() {
             showToast({
                 message: 'Senha definida. Entre com a nova senha.',
                 position: 'center',
-                type: 'error',
+                // A troca deu certo: aviso verde. O ToastType só tem 'success' | 'error'.
+                type: 'success',
             });
             goLoginScreen();
         },

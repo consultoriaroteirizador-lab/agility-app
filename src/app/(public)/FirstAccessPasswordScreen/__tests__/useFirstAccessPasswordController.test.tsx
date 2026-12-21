@@ -165,7 +165,8 @@ it.each([
 
     // A troca deu certo: a mensagem do back faria o motorista achar que ela falhou.
     expect(mockShowToast).toHaveBeenCalledWith(
-        expect.objectContaining({ message: 'Senha definida. Entre com a nova senha.' }),
+        // Não é erro: a troca deu certo. Toast verde, não vermelho.
+        expect.objectContaining({ message: 'Senha definida. Entre com a nova senha.', type: 'success' }),
     );
     expect(mockShowToast).not.toHaveBeenCalledWith(expect.objectContaining({ message: msgDoBack }));
     expect(mockGoLogin).toHaveBeenCalled();
