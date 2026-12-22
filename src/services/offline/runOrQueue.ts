@@ -1,4 +1,5 @@
 import { onlineManager } from '@tanstack/react-query'
+import { randomUUID } from 'expo-crypto'
 
 import { erroDeRede } from '@/api/apiErrorMessage'
 import { drenagensEmCurso } from '@/services/outbox/drainOutbox'
@@ -49,22 +50,27 @@ export type RunOrQueueResult = 'sent' | 'queued'
  * na fila (`routingId`), ou quando o caminho de hoje falha sem resposta do servidor (sem internet, timeout), a ação
  * vai para a fila (`queue`) e quem chama segue como em sucesso. Um 4xx ou 5xx é resposta do servidor: relança, e a
  * tela mostra o erro de sempre. Erro ao guardar na fila (disco cheio, sem sessão) também relança.
+ *
+ * O id da ação (`id`, ou um uuid novo) nasce antes do envio e vai para `send` e para `queue`: o mesmo nos dois
+ * caminhos. Quem manda o id ao servidor (o `clientActionId` do formulário) e usa o mesmo como id do item da fila
+ * deixa o back reconhecer a repetição quando a chamada online gravou e só a resposta se perdeu.
  */
 export async function runOrQueue(
-  send: () => Promise<unknown>,
-  queue: () => Promise<void>,
+  send: (id: string) => Promise<unknown>,
+  queue: (id: string) => Promise<void>,
   routingId?: string | null,
+  id: string = randomUUID(),
 ): Promise<RunOrQueueResult> {
   if (vaiParaAFila(routingId)) {
-    await queue()
+    await queue(id)
     return 'queued'
   }
   try {
-    await send()
+    await send(id)
     return 'sent'
   } catch (error) {
     if (!erroDeRede(error)) throw error
-    await queue()
+    await queue(id)
     return 'queued'
   }
 }

@@ -89,10 +89,11 @@ export function PreRotaFormulario({ routeId }: { routeId: string }) {
     }
     let resposta: Awaited<ReturnType<typeof runOrQueue>>
     try {
-      // Sem rede (ou caiu por rede): a resposta vai para a fila (FORM_ANSWER da rota).
+      // Sem rede (ou caiu por rede): a resposta vai para a fila (FORM_ANSWER da rota), com o mesmo id do POST
+      // (clientActionId): o back reconhece a repetição se o POST gravou e só a resposta se perdeu.
       resposta = await runOrQueue(
-        () => createFormGroupAnswer(answer),
-        () => queueRouteAction({ kind: 'FORM_ANSWER', routingId: routeId, payload: { ...answer }, occurredAt: answer.respondedAt }),
+        id => createFormGroupAnswer({ ...answer, clientActionId: id }),
+        id => queueRouteAction({ id, kind: 'FORM_ANSWER', routingId: routeId, payload: { ...answer }, occurredAt: answer.respondedAt }),
         routeId,
       )
     } catch {

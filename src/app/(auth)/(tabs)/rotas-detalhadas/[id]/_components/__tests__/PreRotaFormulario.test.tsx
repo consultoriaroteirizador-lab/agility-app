@@ -56,6 +56,9 @@ let mockFormGroup: typeof FORM_GROUP | null = FORM_GROUP;
 jest.mock('@/domain/agility/form-group/useCase/useFindFormGroup', () => ({
     useFindFormGroup: () => ({ formGroup: mockFormGroup, isLoading: false }),
 }));
+// O uuid do expo-crypto vem vazio do mock nativo do jest-expo.
+let mockUuidSeq = 0;
+jest.mock('expo-crypto', () => ({ randomUUID: () => `uuid-${++mockUuidSeq}` }));
 const mockCreateAnswer = jest.fn();
 jest.mock('@/domain/agility/form-group-answer/useCase/useCreateFormGroupAnswer', () => ({
     useCreateFormGroupAnswer: () => ({ createFormGroupAnswer: mockCreateAnswer, isLoading: false }),
@@ -143,6 +146,7 @@ describe('PreRotaFormulario (item 14)', () => {
 describe('PreRotaFormulario sem rede (Task 11)', () => {
     const ERRO_DE_REDE = { success: false, error: { message: 'Sem conexão', code: 'AU-000' } };
     const FORM_ANSWER = {
+        id: expect.any(String),
         kind: 'FORM_ANSWER',
         routingId: 'r-1',
         payload: {
@@ -184,6 +188,11 @@ describe('PreRotaFormulario sem rede (Task 11)', () => {
         expect(mockQueue.mock.calls).toEqual([[FORM_ANSWER], [ROUTING_START]]);
         expect(mockShowToast).not.toHaveBeenCalled();
         expect(mockBack).toHaveBeenCalled();
+        // O servidor pode ter gravado antes de a resposta se perder: a fila repete com o MESMO id.
+        const enviado = mockCreateAnswer.mock.calls[0][0];
+        expect(typeof enviado.clientActionId).toBe('string');
+        expect(mockQueue.mock.calls[0][0].id).toBe(enviado.clientActionId);
+        expect(mockQueue.mock.calls[0][0].payload).not.toHaveProperty('clientActionId');
     });
 
     it('online com ação desta rota ainda na fila: resposta e início vão para a fila atrás dela, sem chamar a API', async () => {

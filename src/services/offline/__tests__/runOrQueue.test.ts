@@ -8,6 +8,10 @@ import type { OutboxItem } from '@/services/outbox/outboxTypes'
 import { hasPendingRouteActions, settleRouteAction, trackPendingRouteAction, watchPendingRouteActions } from '../localProjection'
 import { aguardarNoMaximo, avisarSeSemInternet, esperarFilaDaRota, runOrQueue, SO_COM_INTERNET, uriNoAparelho, vaiParaAFila } from '../runOrQueue'
 
+// O uuid do expo-crypto vem vazio do mock nativo do jest-expo.
+let mockUuidSeq = 0
+jest.mock('expo-crypto', () => ({ randomUUID: () => `uuid-${++mockUuidSeq}` }))
+
 const ERRO_DE_REDE = { success: false, error: { message: 'Sem conexão', code: 'AU-000' } }
 
 afterEach(() => onlineManager.setOnline(true))
@@ -50,6 +54,40 @@ describe('runOrQueue (a regra única das ações da rota)', () => {
     onlineManager.setOnline(false)
     const falha = new Error('disco cheio')
     await expect(runOrQueue(jest.fn(), () => Promise.reject(falha))).rejects.toBe(falha)
+  })
+})
+
+describe('runOrQueue: o id da ação nasce antes do envio online', () => {
+  it('o envio e a fila recebem o MESMO id (a chamada caiu por rede depois de o servidor gravar)', async () => {
+    const send = jest.fn().mockRejectedValue(ERRO_DE_REDE)
+    const queue = jest.fn().mockResolvedValue(undefined)
+    await expect(runOrQueue(send, queue)).resolves.toBe('queued')
+    const id = send.mock.calls[0][0]
+    expect(typeof id).toBe('string')
+    expect(id).not.toBe('')
+    expect(queue).toHaveBeenCalledWith(id)
+  })
+
+  it('sem rede: a fila recebe um id', async () => {
+    onlineManager.setOnline(false)
+    const queue = jest.fn().mockResolvedValue(undefined)
+    await runOrQueue(jest.fn(), queue)
+    expect(typeof queue.mock.calls[0][0]).toBe('string')
+  })
+
+  it('cada ação tem o seu id', async () => {
+    const send = jest.fn().mockResolvedValue({})
+    await runOrQueue(send, jest.fn())
+    await runOrQueue(send, jest.fn())
+    expect(send.mock.calls[0][0]).not.toBe(send.mock.calls[1][0])
+  })
+
+  it('quem chama pode trazer o id', async () => {
+    const send = jest.fn().mockRejectedValue(ERRO_DE_REDE)
+    const queue = jest.fn().mockResolvedValue(undefined)
+    await runOrQueue(send, queue, null, 'id-de-fora')
+    expect(send).toHaveBeenCalledWith('id-de-fora')
+    expect(queue).toHaveBeenCalledWith('id-de-fora')
   })
 })
 
