@@ -11,6 +11,7 @@ import {
 import { useAuthSignIn } from '@/domain/Auth/useCases/useAuthSignIn';
 import { goLoginScreen } from '@/routes/routesService';
 import { useAuthCredentialsService, useTenantService } from '@/services';
+import { ensureBiometricToken } from '@/services/authCredentials/biometricToken';
 import { useToastService } from '@/services/Toast/useToast';
 
 import { resolveCredentialsToSave } from '../../LoginScreen/_utils/accountBiometrics';
@@ -19,10 +20,11 @@ import { resolveCredentialsToSave } from '../../LoginScreen/_utils/accountBiomet
  * Tela "Defina sua nova senha": troca a senha provisória com o `setupToken` do
  * login e entra direto com a senha nova.
  *
- * Depois do login, a conta salva no aparelho (para a lista de contas e a
- * biometria) recebe a senha NOVA. Isso vale para o identificador que o motorista
- * usou, CPF ou e-mail, e mantém a escolha de biometria que a conta já tinha. A
- * navegação fica com o _layout, como no login normal.
+ * Depois do login, a conta é salva no aparelho (para a lista de contas e a
+ * biometria) pelo identificador que o motorista usou, CPF ou e-mail, e mantém a
+ * escolha de biometria que a conta já tinha. A senha não é guardada: com a
+ * digital ligada e sem o segredo, ele é gravado com o token desta sessão, como no
+ * login normal. A navegação fica com o _layout, como no login normal.
  */
 export function useFirstAccessPasswordController() {
     // Lido uma vez: o pendente é limpo no fim e a tela não deve reagir a isso.
@@ -53,20 +55,18 @@ export function useFirstAccessPasswordController() {
             });
             goLoginScreen();
         },
-        onSuccess: async (_data, userAuth) => {
+        onSuccess: async (data, userAuth) => {
             if (pending?.tenantCode) {
                 await saveTenant({ tenantCode: pending.tenantCode });
             }
             if (pending) {
-                await saveUserCredentials(
-                    resolveCredentialsToSave({
-                        username: pending.emailOrUsername,
-                        password: newPasswordRef.current,
-                        savedList: userCredentialsList,
-                        profileName: userAuth?.fullname,
-                        profileAlias: userAuth?.nickname,
-                    }),
-                );
+                const account = resolveCredentialsToSave({
+                    username: pending.emailOrUsername,
+                    savedList: userCredentialsList,
+                    profileName: userAuth?.fullname,
+                    profileAlias: userAuth?.nickname,
+                });
+                await saveUserCredentials(await ensureBiometricToken(account, data.result));
             }
             clearPendingFirstAccess();
         },

@@ -1,4 +1,4 @@
-import { erroTransitorio, mensagemDaApi } from '@/api/apiErrorMessage'
+import { erroDeRede, erroTransitorio, mensagemDaApi } from '@/api/apiErrorMessage'
 
 import { getOutboxStore } from './getOutboxStore'
 import { deleteOutboxFiles } from './outboxFiles'
@@ -9,8 +9,13 @@ export type OutboxHandler = (item: OutboxItem) => Promise<void>
 export interface DrainResult {
   sent: number
   failed: number
+  /** Parou tudo: sem rede ou um status que vale para todos os itens (401, 408, 429). */
   stoppedOnNetwork: boolean
+  /** Algum item levou 5xx e ficou na fila segurando só a faixa dele (a rota): vale agendar nova tentativa. */
+  heldByServer: boolean
 }
+
+const VAZIO: DrainResult = { sent: 0, failed: 0, stoppedOnNetwork: false, heldByServer: false }
 
 const handlers = new Map<OutboxKind, OutboxHandler>()
 
@@ -27,6 +32,25 @@ const STATUS_DE_ESPERA = [401, 408, 429]
 export function tentarDeNovo(error: unknown): boolean {
   const status = (error as { response?: { status?: unknown } } | undefined)?.response?.status
   return erroTransitorio(error) || (typeof status === 'number' && STATUS_DE_ESPERA.includes(status))
+}
+
+/**
+ * O erro vale para todos os itens, não só para o que estava saindo: sem rede ou um status de espera. Os outros
+ * cairiam no mesmo erro, então a drenagem para. O que sobra de `tentarDeNovo` é o 5xx com resposta, que pode ser
+ * do item (bug do servidor com aquele pedido): esse segura só a faixa do item.
+ */
+function paraTodos(error: unknown): boolean {
+  const status = (error as { response?: { status?: unknown } } | undefined)?.response?.status
+  return erroDeRede(error) || (typeof status === 'number' && STATUS_DE_ESPERA.includes(status))
+}
+
+/**
+ * A faixa do item: as ações de uma rota dependem da ordem entre si (início antes da conclusão), então uma presa
+ * segura as seguintes da mesma rota, e as outras rotas seguem. Item sem rota (abastecimento) é faixa própria.
+ */
+function faixaDoItem(item: OutboxItem): string {
+  const routingId = (item.payload as { routingId?: unknown } | null | undefined)?.routingId
+  return typeof routingId === 'string' && routingId !== '' ? `rota:${routingId}` : `item:${item.id}`
 }
 
 export interface OutboxHandlerOptions {
@@ -121,8 +145,12 @@ function notifyDrainSettled(): void {
   }
 }
 
-async function run(owner: string, store: OutboxStore, isCurrent: () => boolean): Promise<DrainResult> {
-  const result: DrainResult = { sent: 0, failed: 0, stoppedOnNetwork: false }
+/**
+ * `presas`: faixas que já levaram 5xx nesta drenagem. É do `drainOutbox` inteiro, não de cada leitura da fila: a
+ * releitura (item novo chegou durante o envio) não pode reenviar na hora o que acabou de falhar.
+ */
+async function run(owner: string, store: OutboxStore, isCurrent: () => boolean, presas: Set<string>): Promise<DrainResult> {
+  const result: DrainResult = { ...VAZIO }
   const items = await store.list(owner)
 
   for (const item of items) {
@@ -132,6 +160,9 @@ async function run(owner: string, store: OutboxStore, isCurrent: () => boolean):
     const handler = handlers.get(item.kind)
     // Sem handler o item não é descartado nem marcado: continua PENDING até alguém registrar.
     if (!handler) continue
+    const faixa = faixaDoItem(item)
+    // Uma ação anterior da mesma rota está presa: esta espera, para não chegar ao servidor fora de ordem.
+    if (presas.has(faixa)) continue
 
     try {
       await handler(item)
@@ -140,9 +171,18 @@ async function run(owner: string, store: OutboxStore, isCurrent: () => boolean):
       // item. Não conta tentativa nem marca FAILED; o item segue PENDING para o dono drenar no próximo login.
       if (!isCurrent()) break
       if (tentarDeNovo(e)) {
-        await store.bumpAttempt(item.id, mensagemDaApi(e, 'Sem conexão.'))
-        result.stoppedOnNetwork = true
-        break
+        if (paraTodos(e)) {
+          await store.bumpAttempt(item.id, mensagemDaApi(e, 'Sem conexão.'))
+          result.stoppedOnNetwork = true
+          break
+        }
+        // 5xx com resposta: pode ser o servidor com problema só com este item. Antes a fila inteira parava aqui, e
+        // um pedido com defeito no servidor segurava para sempre as ações de todas as rotas. Agora só a rota dele
+        // espera; nada é descartado (num deploy todo envio leva 5xx, e desistir viraria falha falsa).
+        await store.bumpAttempt(item.id, mensagemDaApi(e, 'Erro no servidor.'), { serverError: true })
+        presas.add(faixa)
+        result.heldByServer = true
+        continue
       }
       await store.markFailed(item.id, textoDaRecusa(item.kind, e))
       result.failed++
@@ -186,16 +226,18 @@ export function drainOutbox(
     return running.promise
   }
   const previous = running?.promise.catch(() => undefined) ?? Promise.resolve()
-  const entry: InFlightDrain = { promise: Promise.resolve({ sent: 0, failed: 0, stoppedOnNetwork: false }), isCurrent, again: false }
+  const entry: InFlightDrain = { promise: Promise.resolve({ ...VAZIO }), isCurrent, again: false }
   const runUntilSettled = async (): Promise<DrainResult> => {
-    const total: DrainResult = { sent: 0, failed: 0, stoppedOnNetwork: false }
+    const total: DrainResult = { ...VAZIO }
+    const presas = new Set<string>()
     try {
       do {
         entry.again = false
-        const r = await run(owner, store, isCurrent)
+        const r = await run(owner, store, isCurrent, presas)
         total.sent += r.sent
         total.failed += r.failed
         total.stoppedOnNetwork = r.stoppedOnNetwork
+        total.heldByServer = total.heldByServer || r.heldByServer
         // Parou por rede: o próximo gatilho (rede voltando, primeiro plano) drena; repetir agora só falharia de novo.
         if (r.stoppedOnNetwork) break
       } while (entry.again && isCurrent())

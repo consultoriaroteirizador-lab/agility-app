@@ -13,6 +13,7 @@ export function createMemoryOutboxStore(): OutboxStore {
         attempts: 0,
         lastError: null,
         createdAt: Date.now(),
+        firstFailedAt: null,
       })
       notifyOutboxChanged()
     },
@@ -32,10 +33,11 @@ export function createMemoryOutboxStore(): OutboxStore {
       items.set(id, { ...item, status: 'FAILED', lastError: message })
       notifyOutboxChanged()
     },
-    async bumpAttempt(id, message) {
+    async bumpAttempt(id, message, opts) {
       const item = items.get(id)
       if (!item) return
-      items.set(id, { ...item, attempts: item.attempts + 1, lastError: message })
+      const firstFailedAt = item.firstFailedAt ?? (opts?.serverError ? Date.now() : null)
+      items.set(id, { ...item, attempts: item.attempts + 1, lastError: message, firstFailedAt })
       notifyOutboxChanged()
     },
     async discard(id) {

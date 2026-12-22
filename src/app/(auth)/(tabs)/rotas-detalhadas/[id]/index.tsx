@@ -411,6 +411,17 @@ function RotaDetalhadaContent() {
     return tipoServico
   }, [proximaParada?.tipo, paradas])
 
+  // O aviso de ação presa diz a parada pelo código, como os outros avisos da fila.
+  const stopCodes = useMemo(() => {
+    const codes: Record<string, string> = {}
+    for (const parada of paradas) {
+      for (const pedido of parada.pedidos) {
+        if (pedido.identificationCode) codes[pedido.id] = pedido.identificationCode
+      }
+    }
+    return codes
+  }, [paradas])
+
   if (loading) return <LoadingState />
   // Só "não encontrada" sem rota em mãos: uma atualização que falha (ex.: a rede caiu com a busca no ar)
   // não esconde a rota que já está no cache.
@@ -456,7 +467,7 @@ function RotaDetalhadaContent() {
           onPress={() => setMapaVisible(true)}
         />
       </Box>
-      <SyncNotices routingId={routing.id} />
+      <SyncNotices routingId={routing.id} stopCodes={stopCodes} />
       {/* Prévia da rota a iniciar: as paradas aparecem abaixo e o início fica à mão, no topo.
           No rodapé, o RouteActions só aparece quando não sobra parada pendente. */}
       {routing.isAssigned && !routing.isInProgress && <RouteActions />}

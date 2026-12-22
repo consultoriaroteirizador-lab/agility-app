@@ -1,7 +1,7 @@
 /**
  * Primeiro acesso: com o setupToken do 403 PASSWORD_CHANGE_REQUIRED, a tela troca a
  * senha e entra direto com a senha nova. A conta salva no aparelho (lista de contas
- * e biometria) passa a guardar a senha NOVA.
+ * e biometria) não guarda senha: com a digital ligada, guarda o token da sessão nova.
  */
 import React from 'react';
 
@@ -22,6 +22,16 @@ jest.mock('@/routes/routesService', () => ({ goLoginScreen: () => mockGoLogin() 
 const mockShowToast = jest.fn();
 jest.mock('@/services/Toast/useToast', () => ({ useToastService: () => ({ showToast: mockShowToast }) }));
 jest.mock('@/services/modalError/useModalErrorService', () => ({ useModalErrorService: () => ({ openModal: jest.fn() }) }));
+
+const mockSetSecureItem = jest.fn().mockResolvedValue(undefined);
+jest.mock('expo-secure-store', () => ({
+    setItemAsync: (...a: unknown[]) => mockSetSecureItem(...a),
+    canUseBiometricAuthentication: () => true,
+}));
+jest.mock('expo-crypto', () => ({
+    CryptoDigestAlgorithm: { SHA256: 'SHA-256' },
+    digestStringAsync: jest.fn().mockResolvedValue('abcdef0123456789ffff'),
+}));
 
 const mockSaveUserCredentials = jest.fn().mockResolvedValue(undefined);
 const mockSaveTenant = jest.fn().mockResolvedValue(undefined);
@@ -93,7 +103,7 @@ it('sem pendente (recarregou a página, link direto): volta para o login', () =>
     expect(mockGoLogin).toHaveBeenCalled();
 });
 
-it('troca a senha, entra com a senha NOVA e grava a conta com ela, mantendo a biometria', async () => {
+it('troca a senha, entra com a senha NOVA e grava a conta sem senha, com o segredo da digital da sessão nova', async () => {
     setPendingFirstAccess(PENDING);
     mockFirstAccess.mockResolvedValue({ success: true, message: 'Senha definida com sucesso.' });
     render();
@@ -110,13 +120,21 @@ it('troca a senha, entra com a senha NOVA e grava a conta com ela, mantendo a bi
 
     // O login com a senha nova deu certo.
     await act(async () => {
-        await signInOptions.onSuccess({ success: true }, { fullname: 'Gleyciane Souza', nickname: '' });
+        await signInOptions.onSuccess(
+            { success: true, result: { refreshToken: 'rt-novo', tenantId: 't1' } },
+            { fullname: 'Gleyciane Souza', nickname: '' },
+        );
     });
 
     expect(mockSaveTenant).toHaveBeenCalledWith({ tenantCode: 'transportadora-express' });
-    expect(mockSaveUserCredentials).toHaveBeenCalledWith(
-        expect.objectContaining({ username: '12345678901', password: 'NovaSenha1', allowsBiometrics: true }),
+    expect(mockSetSecureItem).toHaveBeenCalledWith(
+        'BiometricToken.abcdef0123456789',
+        JSON.stringify({ refreshToken: 'rt-novo', tenantId: 't1' }),
+        expect.objectContaining({ requireAuthentication: true }),
     );
+    const saved = mockSaveUserCredentials.mock.calls[0][0];
+    expect(saved).toMatchObject({ username: '12345678901', allowsBiometrics: true, hasBiometricToken: true });
+    expect(saved).not.toHaveProperty('password');
     expect(getPendingFirstAccess()).toBeNull();
     expect(mockGoLogin).not.toHaveBeenCalled();
 });

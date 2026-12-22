@@ -45,7 +45,17 @@ export type UserInfoTypeAPI = {
 
 export type UserCredentials = {
     username: string;
+    /**
+     * Só em conta gravada antes do token da digital: a senha que a digital reenviava ao `/auth/login`. Nada grava
+     * mais este campo (`userCredentialsStorage` o tira em toda escrita); a conta antiga entra uma última vez com ela
+     * e troca pelo segredo (`biometricToken`).
+     */
     password?: string;
+    /**
+     * O segredo da digital (`biometricToken`) foi gravado para esta conta. É o que diz, sem pedir a digital, se o
+     * login biométrico pode ser oferecido: no Android até conferir se o item existe exigiria autenticação.
+     */
+    hasBiometricToken?: boolean;
     name?: string,
     alias?: string;
     /**

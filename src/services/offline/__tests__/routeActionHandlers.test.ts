@@ -163,7 +163,7 @@ describe('handler das ações da rota', () => {
 
     const r = await drainOutbox(OWNER, mockStore)
 
-    expect(r).toEqual({ sent: 1, failed: 0, stoppedOnNetwork: false })
+    expect(r).toEqual({ sent: 1, failed: 0, stoppedOnNetwork: false, heldByServer: false })
     expect(mockUploadPhotos).toHaveBeenNthCalledWith(1, ['file://doc/outbox/uuid-1/0.jpg', 'file://doc/outbox/uuid-1/1.jpg'], 's1')
     expect(mockPost).toHaveBeenCalledWith('/driver-sync/actions', {
       id: 'uuid-1',
@@ -278,7 +278,7 @@ describe('handler das ações da rota', () => {
 
     const r = await drainOutbox(OWNER, mockStore)
 
-    expect(r).toEqual({ sent: 1, failed: 1, stoppedOnNetwork: false })
+    expect(r).toEqual({ sent: 1, failed: 1, stoppedOnNetwork: false, heldByServer: false })
     const [failed] = await mockStore.list(OWNER)
     expect(failed).toMatchObject({ id: 'uuid-1', status: 'FAILED', lastError: 'Parada não pertence à sua rota.' })
     // Recusada, a projeção sai: o que vale é o servidor.
@@ -293,14 +293,14 @@ describe('handler das ações da rota', () => {
     expect(failed.lastError).toBe('Não foi possível enviar.')
   })
 
-  it('IN_FLIGHT: fica PENDING, conta a tentativa e para a drenagem (outra requisição ainda está aplicando)', async () => {
+  it('IN_FLIGHT: fica PENDING, conta a tentativa e segura a rota (outra requisição ainda está aplicando)', async () => {
     mockPost.mockResolvedValue(synced('IN_FLIGHT'))
     await enqueueRouteAction(qc, { kind: 'SERVICE_START', routingId: 'r1', serviceId: 's1', payload: {} }, OWNER)
     await enqueueRouteAction(qc, { kind: 'ROUTING_START', routingId: 'r1', payload: {} }, OWNER)
 
     const r = await drainOutbox(OWNER, mockStore)
 
-    expect(r.stoppedOnNetwork).toBe(true)
+    expect(r).toMatchObject({ stoppedOnNetwork: false, heldByServer: true })
     expect(mockPost).toHaveBeenCalledTimes(1)
     const [first] = await mockStore.list(OWNER)
     expect(first).toMatchObject({ id: 'uuid-1', status: 'PENDING', attempts: 1 })
@@ -324,7 +324,7 @@ describe('handler das ações da rota', () => {
 
     const r = await drainOutbox(OWNER, mockStore)
 
-    expect(r).toEqual({ sent: 1, failed: 1, stoppedOnNetwork: false })
+    expect(r).toEqual({ sent: 1, failed: 1, stoppedOnNetwork: false, heldByServer: false })
     expect(mockUploadPhotos).not.toHaveBeenCalled()
     expect(mockUploadSignature).not.toHaveBeenCalled()
     expect(mockPost.mock.calls.map(c => c[1].kind)).toEqual(['ROUTING_START'])
@@ -359,7 +359,7 @@ describe('handler das ações da rota', () => {
     mockUploadPhotos.mockRejectedValue({ response: { status: 502 }, error: { message: 'Bad Gateway' } })
     await enqueueRouteAction(qc, COMPLETION, OWNER)
     const r = await drainOutbox(OWNER, mockStore)
-    expect(r.stoppedOnNetwork).toBe(true)
+    expect(r).toMatchObject({ stoppedOnNetwork: false, heldByServer: true })
     const [item] = await mockStore.list(OWNER)
     expect(item).toMatchObject({ status: 'PENDING', attempts: 1 })
   })

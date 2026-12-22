@@ -29,7 +29,7 @@ describe('drainOutbox', () => {
     expect(handler.mock.calls.map(c => c[0].id)).toEqual(['1', '2'])
     expect(await store.list('t:a')).toEqual([])
     expect((deleteOutboxFiles as jest.Mock).mock.calls.map(c => c[0])).toEqual(['1', '2'])
-    expect(r).toEqual({ sent: 2, failed: 0, stoppedOnNetwork: false })
+    expect(r).toEqual({ sent: 2, failed: 0, stoppedOnNetwork: false, heldByServer: false })
   })
 
   it('erro de rede para a drenagem', async () => {
@@ -69,7 +69,7 @@ describe('drainOutbox', () => {
       throw new Error('ouvinte com defeito')
     })
     try {
-      await expect(drainOutbox('t:a', store)).resolves.toEqual({ sent: 1, failed: 0, stoppedOnNetwork: false })
+      await expect(drainOutbox('t:a', store)).resolves.toEqual({ sent: 1, failed: 0, stoppedOnNetwork: false, heldByServer: false })
     } finally {
       stop()
     }
@@ -85,7 +85,7 @@ describe('drainOutbox', () => {
       expect.objectContaining({ id: '1', status: 'PENDING', attempts: 1 }),
       expect.objectContaining({ id: '2', status: 'PENDING', attempts: 0 }),
     ])
-    expect(r).toEqual({ sent: 0, failed: 0, stoppedOnNetwork: true })
+    expect(r).toEqual({ sent: 0, failed: 0, stoppedOnNetwork: true, heldByServer: false })
   })
 
   it('erro depois que o dono deixou de ser o atual não marca FAILED nem conta tentativa', async () => {
@@ -102,7 +102,7 @@ describe('drainOutbox', () => {
       expect.objectContaining({ id: '1', status: 'PENDING', attempts: 0, lastError: null }),
       expect.objectContaining({ id: '2', status: 'PENDING', attempts: 0 }),
     ])
-    expect(r).toEqual({ sent: 0, failed: 0, stoppedOnNetwork: false })
+    expect(r).toEqual({ sent: 0, failed: 0, stoppedOnNetwork: false, heldByServer: false })
   })
 
   it('erro de rede depois que o dono deixou de ser o atual também não toca o item', async () => {
@@ -126,7 +126,7 @@ describe('drainOutbox', () => {
     expect(await store.list('t:a')).toEqual([
       expect.objectContaining({ id: '1', status: 'FAILED', lastError: 'Litros acima da capacidade.' }),
     ])
-    expect(r).toEqual({ sent: 1, failed: 1, stoppedOnNetwork: false })
+    expect(r).toEqual({ sent: 1, failed: 1, stoppedOnNetwork: false, heldByServer: false })
   })
 
   it('erro que não veio do servidor (bug ao montar o envio) vira texto para o motorista, não o técnico', async () => {
@@ -196,7 +196,7 @@ describe('drainOutbox', () => {
     const r = await first
     expect(handler.mock.calls.map(c => c[0].id)).toEqual(['1', '2'])
     expect(await store.list('t:a')).toEqual([])
-    expect(r).toEqual({ sent: 2, failed: 0, stoppedOnNetwork: false })
+    expect(r).toEqual({ sent: 2, failed: 0, stoppedOnNetwork: false, heldByServer: false })
   })
 
   it('pedido durante uma drenagem que parou por rede: não repete na hora', async () => {
@@ -275,8 +275,105 @@ describe('drainOutbox', () => {
     registerOutboxHandler('FUEL_ENTRY', handler, { failureMessage: () => 'texto do tipo' })
     handler.mockRejectedValueOnce(new OutboxRefusal('A foto não está mais no aparelho.'))
     const r = await drainOutbox('t:a', store)
-    expect(r).toEqual({ sent: 1, failed: 1, stoppedOnNetwork: false })
+    expect(r).toEqual({ sent: 1, failed: 1, stoppedOnNetwork: false, heldByServer: false })
     const [first] = await store.list('t:a')
     expect(first).toMatchObject({ id: '1', status: 'FAILED', lastError: 'A foto não está mais no aparelho.' })
+  })
+})
+
+describe('drainOutbox: 5xx segura só a rota do item', () => {
+  const ERRO_500 = { response: { status: 500 }, error: { message: 'Internal server error' } }
+  const rota = (id: string, routingId: string) => ({ id, routingId })
+
+  beforeEach(() => {
+    handler.mockReset().mockResolvedValue(undefined)
+    for (const kind of ['FUEL_ENTRY', 'SERVICE_START'] as const) registerOutboxHandler(kind, handler)
+  })
+
+  async function seedRoute(store: OutboxStore, items: { id: string; routingId?: string }[]) {
+    for (const { id, routingId } of items) {
+      await store.enqueue({ id, owner: 't:a', ...(routingId ? { kind: 'SERVICE_START', payload: { routingId }, files: [] } : base) })
+    }
+  }
+
+  it('5xx num item da rota R: as ações seguintes de R esperam e as de outras rotas saem', async () => {
+    const store = createMemoryOutboxStore()
+    await seedRoute(store, [rota('r1-a', 'R1'), rota('r2-a', 'R2'), rota('r1-b', 'R1'), rota('r2-b', 'R2')])
+    handler.mockImplementation(async item => {
+      if (item.id === 'r1-a') throw ERRO_500
+    })
+    const r = await drainOutbox('t:a', store)
+    expect(handler.mock.calls.map(c => c[0].id)).toEqual(['r1-a', 'r2-a', 'r2-b'])
+    expect(await store.list('t:a')).toEqual([
+      expect.objectContaining({ id: 'r1-a', status: 'PENDING', attempts: 1, lastError: 'Internal server error' }),
+      expect.objectContaining({ id: 'r1-b', status: 'PENDING', attempts: 0 }),
+    ])
+    expect(r).toEqual({ sent: 2, failed: 0, stoppedOnNetwork: false, heldByServer: true })
+  })
+
+  it('item sem rota (abastecimento) com 5xx não segura o abastecimento seguinte nem as rotas', async () => {
+    const store = createMemoryOutboxStore()
+    await seedRoute(store, [{ id: 'f1' }, { id: 'f2' }, rota('r1-a', 'R1')])
+    handler.mockImplementation(async item => {
+      if (item.id === 'f1') throw { response: { status: 503 }, error: { message: 'Service unavailable' } }
+    })
+    const r = await drainOutbox('t:a', store)
+    expect(handler.mock.calls.map(c => c[0].id)).toEqual(['f1', 'f2', 'r1-a'])
+    expect((await store.list('t:a')).map(i => i.id)).toEqual(['f1'])
+    expect(r).toEqual({ sent: 2, failed: 0, stoppedOnNetwork: false, heldByServer: true })
+  })
+
+  it.each([
+    ['sem rede', { error: { code: 'AU-000' } }],
+    ['401', { response: { status: 401 }, error: { message: 'Unauthorized' } }],
+    ['408', { response: { status: 408 }, error: { message: 'Timeout' } }],
+    ['429', { response: { status: 429 }, error: { message: 'Too many' } }],
+  ])('%s continua parando tudo, inclusive as outras rotas', async (_label, erro) => {
+    const store = createMemoryOutboxStore()
+    await seedRoute(store, [rota('r1-a', 'R1'), rota('r2-a', 'R2')])
+    handler.mockRejectedValueOnce(erro)
+    const r = await drainOutbox('t:a', store)
+    expect(handler).toHaveBeenCalledTimes(1)
+    expect(r).toEqual({ sent: 0, failed: 0, stoppedOnNetwork: true, heldByServer: false })
+  })
+
+  it('grava firstFailedAt na primeira falha 5xx e mantém nas seguintes; rede e 401 não gravam', async () => {
+    const store = createMemoryOutboxStore()
+    await seedRoute(store, [rota('r1-a', 'R1')])
+    const agora = jest.spyOn(Date, 'now')
+    try {
+      agora.mockReturnValue(1_000)
+      handler.mockRejectedValueOnce({ error: { code: 'AU-000' } })
+      await drainOutbox('t:a', store)
+      handler.mockRejectedValueOnce({ response: { status: 401 }, error: { message: 'Unauthorized' } })
+      await drainOutbox('t:a', store)
+      expect((await store.list('t:a'))[0]).toMatchObject({ attempts: 2, firstFailedAt: null })
+
+      agora.mockReturnValue(2_000)
+      handler.mockRejectedValueOnce(ERRO_500)
+      await drainOutbox('t:a', store)
+      agora.mockReturnValue(3_000)
+      handler.mockRejectedValueOnce(ERRO_500)
+      await drainOutbox('t:a', store)
+      expect((await store.list('t:a'))[0]).toMatchObject({ attempts: 4, firstFailedAt: 2_000 })
+    } finally {
+      agora.mockRestore()
+    }
+  })
+
+  it('item novo que pede releitura durante a drenagem não faz a rota presa ser reenviada na hora', async () => {
+    const store = createMemoryOutboxStore()
+    await seedRoute(store, [rota('r1-a', 'R1')])
+    handler.mockImplementation(async item => {
+      if (item.id === 'r1-a') {
+        // A ação nova chega enquanto a primeira está no ar e pede outra drenagem.
+        await seedRoute(store, [rota('r2-a', 'R2')])
+        void drainOutbox('t:a', store)
+        throw ERRO_500
+      }
+    })
+    const r = await drainOutbox('t:a', store)
+    expect(handler.mock.calls.map(c => c[0].id)).toEqual(['r1-a', 'r2-a'])
+    expect(r).toEqual({ sent: 1, failed: 0, stoppedOnNetwork: false, heldByServer: true })
   })
 })

@@ -11,7 +11,7 @@ interface BiometricToggleProps {
     disabled: boolean;
     onToggle: () => void;
     /**
-     * Ligado, mas ainda sem a senha necessária para a digital rodar — só vale a
+     * Ligado, mas ainda sem o segredo da digital (gravação cancelada, chave invalidada) — só vale a
      * partir do próximo login digitado. Ver `isBiometricPendingNextLogin`.
      * Sem isto o subtítulo dizia "Ativado" e o motorista esperava a digital que
      * nunca vinha.
