@@ -7,23 +7,15 @@ const USER_CREDENTIALS_KEY = 'UserCredentialsAgilityApp';
 const USER_CREDENTIALS_CURRENT_KEY = 'UserCredentialsCurrentAgilityApp';
 
 /**
- * A senha só é gravada no aparelho quando o motorista LIGOU a biometria — ela
- * existe unicamente para ser reenviada ao `/auth/login` depois da digital
- * (`useLoginController`). Antes, `resolveCredentialsToSave` anexava a senha em
- * TODO login e ela ficava guardada para sempre mesmo para quem recusou a digital:
- * credencial primária em repouso sem nenhum uso funcional.
+ * A senha nunca é gravada. A digital libera um refresh token guardado com `requireAuthentication`
+ * (`biometricToken`), não a senha para reenviar ao `/auth/login`.
  *
- * A poda mora aqui, no ponto de gravação, e não em cada chamador — todo caminho
- * de escrita (login, tela de escolha, toggle do menu) passa por `setCurrent`/
- * `setInAll`, então nenhum caller novo consegue esquecer de podar.
- *
- * Consequência conhecida: ligar a biometria pelo menu DEPOIS de reabrir o app
- * não reaproveita uma senha antiga (ela não está mais lá). O próximo login é
- * digitado e, aí sim, já com `allowsBiometrics: true`, a senha é gravada e a
- * digital passa a valer do login seguinte em diante.
+ * A poda mora aqui, no ponto de gravação, e não em cada chamador: todo caminho de escrita (login, tela de escolha,
+ * toggle do menu) passa por `setCurrent`/`setInAll`, então nenhum caller novo consegue gravar a senha. A conta que
+ * entra é regravada sem ela; outra conta do aparelho ainda com a senha de antes (gravada quando a digital a
+ * reenviava) só a perde quando entrar, porque é com ela que essa conta entra uma última vez e troca pelo segredo.
  */
-function stripPasswordUnlessBiometric(uc: UserCredentials): UserCredentials {
-    if (uc.allowsBiometrics === true) return uc;
+function stripPassword(uc: UserCredentials): UserCredentials {
     const { password: _password, ...withoutPassword } = uc;
     return withoutPassword;
 }
@@ -31,7 +23,7 @@ function stripPasswordUnlessBiometric(uc: UserCredentials): UserCredentials {
 
 async function setInAll(uc: UserCredentials): Promise<void> {
     let existingCredentials = await getAll();
-    const toPersist = stripPasswordUnlessBiometric(uc);
+    const toPersist = stripPassword(uc);
 
     if (existingCredentials) {
         const userIndex = existingCredentials.findIndex((cred) => cred.username === uc.username);
@@ -50,7 +42,7 @@ async function setInAll(uc: UserCredentials): Promise<void> {
 
 
 async function setCurrent(uc: UserCredentials): Promise<void> {
-    await StorageSecurity.setItem(USER_CREDENTIALS_CURRENT_KEY, stripPasswordUnlessBiometric(uc))
+    await StorageSecurity.setItem(USER_CREDENTIALS_CURRENT_KEY, stripPassword(uc))
 }
 
 async function getCurrent(): Promise<UserCredentials | null> {

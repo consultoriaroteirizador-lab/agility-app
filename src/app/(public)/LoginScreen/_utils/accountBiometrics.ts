@@ -14,7 +14,6 @@ function sameUser(a?: string | null, b?: string | null): boolean {
 
 interface ResolveParams {
     username: string;
-    password: string;
     /** Contas ja salvas no aparelho. */
     savedList: UserCredentials[] | null;
     profileName?: string | null;
@@ -26,10 +25,13 @@ interface ResolveParams {
  * na propria conta que esta entrando. Conta desconhecida fica com
  * `allowsBiometrics: undefined` — o _layout entao leva o motorista para a tela
  * de escolha em vez de decidir por ele.
+ *
+ * Sem senha: ela nao e mais guardada (a digital libera um token, `biometricToken`).
+ * `hasBiometricToken` vem da propria conta; quem grava o segredo depois do login
+ * e `ensureBiometricToken`.
  */
 export function resolveCredentialsToSave({
     username,
-    password,
     savedList,
     profileName,
     profileAlias,
@@ -38,11 +40,25 @@ export function resolveCredentialsToSave({
 
     return {
         username: username.trim(),
-        password,
         name: profileName || previous?.name || '',
         alias: profileAlias || previous?.alias || '',
         allowsBiometrics: previous?.allowsBiometrics,
+        ...(previous?.hasBiometricToken !== undefined ? { hasBiometricToken: previous.hasBiometricToken } : {}),
     };
+}
+
+/**
+ * A conta atual com a senha de antes, se a conta ainda a tiver guardada (gravada
+ * quando a digital reenviava a senha). Procura também na lista: trocar de conta
+ * regrava o "current" sem a senha, mas a lista ainda a tem ate essa conta entrar.
+ */
+export function withLegacyPassword(
+    current: UserCredentials | null,
+    savedList: UserCredentials[] | null,
+): UserCredentials | null {
+    if (!current || current.password) return current;
+    const password = savedList?.find((saved) => sameUser(saved.username, current.username))?.password;
+    return password ? { ...current, password } : current;
 }
 
 interface PromptParams {
@@ -57,6 +73,9 @@ interface PromptParams {
  * A oferta da digital e amarrada ao usuario, e nao a uma flag booleana de
  * "ja tentei" — senao, depois de trocar de conta, a conta nova com biometria
  * ativa nunca era oferecida e o motorista era obrigado a digitar a senha.
+ *
+ * Oferece com o segredo gravado (`hasBiometricToken`) ou, na conta antiga, com a
+ * senha guardada: e a ultima entrada por ela, que troca a senha pelo segredo.
  */
 export function shouldPromptBiometric({
     isLoadingCredentials,
@@ -67,21 +86,19 @@ export function shouldPromptBiometric({
     if (isLoadingCredentials) return false;
     if (!deviceId) return false;
     if (!current?.allowsBiometrics) return false;
-    if (!current.password) return false;
+    if (!current.hasBiometricToken && !current.password) return false;
     if (sameUser(attemptedFor, current.username)) return false;
 
     return true;
 }
 
 /**
- * A conta LIGOU a biometria, mas ainda não dá para oferecê-la: falta a senha
- * que `shouldPromptBiometric` exige para reenviar ao `/auth/login`.
+ * A conta LIGOU a biometria, mas ainda não dá para oferecê-la: não há o segredo
+ * da digital (nem a senha de uma conta antiga).
  *
- * Não é erro, é consequência da poda: com a biometria desligada a senha não fica
- * no storage, então ao REABRIR o app `userCredentialsCurrent` chega sem ela.
- * Quem liga a digital pelo menu nesse momento grava só a preferência. A digital
- * passa a valer no próximo login digitado — aí `resolveCredentialsToSave` grava
- * a senha já com `allowsBiometrics: true`.
+ * Acontece quando o prompt da gravação foi cancelado, quando o sistema invalidou
+ * a chave (digital nova cadastrada) ou quando o servidor recusou o token. O
+ * próximo login com senha grava o segredo de novo (`ensureBiometricToken`).
  *
  * Existe para a tela poder DIZER isso. Sem essa distinção o toggle mostrava
  * "Ativado", a digital nunca era oferecida, e o motorista não tinha como
@@ -89,5 +106,5 @@ export function shouldPromptBiometric({
  */
 export function isBiometricPendingNextLogin(current?: UserCredentials | null): boolean {
     if (!current?.allowsBiometrics) return false;
-    return !current.password;
+    return !current.hasBiometricToken && !current.password;
 }

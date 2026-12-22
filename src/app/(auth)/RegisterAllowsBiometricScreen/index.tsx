@@ -2,17 +2,25 @@
 import { Box, Button, Image, Text } from "@/components";
 import { goHomeScreen } from "@/routes/routesService";
 import { useAuthCredentialsService } from "@/services";
+import { ensureBiometricToken } from "@/services/authCredentials/biometricToken";
 import { $shadowProps, measure } from "@/theme";
 
 export default function RegisterAllowsBiometricScreen() {
     const {
         userCredentialsCurrent,
         saveUserCredentials,
+        authCredentials,
     } = useAuthCredentialsService();
 
-    function handleActivateBiometric() {
+    // Grava o refresh token da sessão atual como segredo da digital (no Android o sistema já pede a digital aqui).
+    // Se a gravação não passar (cancelou), a digital fica ligada e pendente até o próximo login com senha.
+    async function handleActivateBiometric() {
         if (userCredentialsCurrent) {
-            saveUserCredentials({ ...userCredentialsCurrent, allowsBiometrics: true })
+            const account = await ensureBiometricToken(
+                { ...userCredentialsCurrent, allowsBiometrics: true, hasBiometricToken: false },
+                authCredentials,
+            )
+            await saveUserCredentials(account)
         }
         goHomeScreen()
     }
@@ -20,7 +28,7 @@ export default function RegisterAllowsBiometricScreen() {
     function handleDisableBiometric() {
         // Salvar allowsBiometrics: false para não perguntar novamente
         if (userCredentialsCurrent) {
-            saveUserCredentials({ ...userCredentialsCurrent, allowsBiometrics: false })
+            saveUserCredentials({ ...userCredentialsCurrent, allowsBiometrics: false, hasBiometricToken: false })
         }
         goHomeScreen()
     }

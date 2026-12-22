@@ -3,14 +3,26 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import * as LocalAuthentication from 'expo-local-authentication';
 
+import { authService } from '@/domain/Auth/authService';
 import { AuthRequest } from '@/domain/Auth/authType';
 import { firstAccessFromLoginError, loginErrorMessage, setPendingFirstAccess } from '@/domain/Auth/firstAccess';
 import { useAuthSignIn } from '@/domain/Auth/useCases/useAuthSignIn';
 import { FormLoginSchema } from '@/formValidate/formLoginSchema';
 import { goFirstAccessPasswordScreen } from '@/routes/routesService';
 import { useAuthCredentialsService, useNotification, useTenantService } from '@/services';
+import {
+    canUseBiometricToken,
+    deleteBiometricToken,
+    ensureBiometricToken,
+    readBiometricToken,
+} from '@/services/authCredentials/biometricToken';
+import { refreshRecusado } from '@/services/authCredentials/refreshFailure';
+import type { UserCredentials } from '@/services/userAuthInfo/UserAuthInfoType';
 
-import { resolveCredentialsToSave, shouldPromptBiometric } from '../_utils/accountBiometrics';
+import { resolveCredentialsToSave, shouldPromptBiometric, withLegacyPassword } from '../_utils/accountBiometrics';
+
+const DIGITAL_RECUSADA = 'Não foi possível entrar com a digital. Entre com a senha.';
+const DIGITAL_SEM_REDE = 'Não foi possível entrar com a digital agora. Verifique a conexão e tente de novo.';
 
 export function useLoginController() {
     const {
@@ -19,6 +31,7 @@ export function useLoginController() {
         isLoading: isLoadingCredentials,
         saveUserCredentials,
         removeUserCredentials,
+        saveCredentials,
     } = useAuthCredentialsService();
 
     const { deviceId } = useNotification();
@@ -27,7 +40,6 @@ export function useLoginController() {
     const [messageError, setMessageError] = useState<string | undefined>();
     const [showMultipleAccounts, setShowMultipleAccounts] = useState(false);
     const [isEmailField, setIsEmailField] = useState(false);
-    const [password, setPassword] = useState<string>('');
     const [tenantCode, setTenantCode] = useState<string>('');
     const [email, setEmail] = useState<string>('');
 
@@ -35,6 +47,7 @@ export function useLoginController() {
     // Guarda o USUARIO para quem a digital ja foi oferecida — nao um booleano.
     // Com booleano, apos trocar de conta a nova nunca recebia a oferta.
     const [biometricAttemptedFor, setBiometricAttemptedFor] = useState<string | null>(null);
+    const [isBiometricSigningIn, setIsBiometricSigningIn] = useState(false);
 
     // Reset biometric flag when deviceId changes
     useEffect(() => {
@@ -78,15 +91,13 @@ export function useLoginController() {
                 await saveTenant({ tenantCode });
             }
 
-            // Usar email do state ou das credenciais salvas
-            const userEmail = email || userCredentialsCurrent?.username;
-            // Usar password do state ou das credenciais salvas (para login biométrico)
-            const userPassword = password || userCredentialsCurrent?.password;
+            // Quem entrou: o e-mail digitado ou, no card da conta salva, a própria conta (inclusive a entrada pela
+            // senha guardada de uma conta antiga).
+            const userEmail = lastSignInRef.current?.emailOrUsername || email || userCredentialsCurrent?.username;
 
             if (__DEV__) console.log('[LoginController] userEmail:', userEmail);
-            if (__DEV__) console.log('[LoginController] userPassword:', userPassword ? 'definida' : 'vazia');
 
-            if (userEmail && userPassword) {
+            if (userEmail) {
                 // A preferencia de biometria (e o nome) vem da PROPRIA conta que
                 // esta entrando — nunca de userCredentialsCurrent, que ao trocar
                 // ou adicionar conta ainda aponta para a conta anterior.
@@ -94,7 +105,6 @@ export function useLoginController() {
                 // _layout leva para RegisterAllowsBiometricScreen.
                 const credentialsToSave = resolveCredentialsToSave({
                     username: userEmail,
-                    password: userPassword,
                     savedList: userCredentialsList,
                     profileName: userAuthFromProfile?.fullname,
                     profileAlias: userAuthFromProfile?.nickname,
@@ -103,7 +113,9 @@ export function useLoginController() {
                 if (__DEV__) console.log('[LoginController] allowsBiometrics:', credentialsToSave.allowsBiometrics);
                 if (__DEV__) console.log('[LoginController] userName:', credentialsToSave.name);
 
-                await saveUserCredentials(credentialsToSave);
+                // Digital ligada e sem o segredo (conta antiga que entrou pela senha guardada, chave invalidada,
+                // token recusado): grava o refresh token desta sessão. A senha sai do aparelho na mesma gravação.
+                await saveUserCredentials(await ensureBiometricToken(credentialsToSave, data.result));
             }
 
             // NÃO navegar aqui - deixar o _layout.tsx fazer a navegação
@@ -118,25 +130,72 @@ export function useLoginController() {
         signInMutation(request);
     }, [signInMutation]);
 
+    /**
+     * Login pela digital: o sistema só entrega o segredo da conta depois da biometria, e ele renova a sessão no
+     * `/auth/refresh-token`. Recusa do servidor (token revogado, sessão offline vencida) apaga o segredo; sem rede
+     * ou 5xx, ele fica para a próxima. Nos dois casos o motorista segue no formulário de senha.
+     */
+    const signInWithBiometricToken = useCallback(async (account: UserCredentials) => {
+        if (!canUseBiometricToken()) return;
+        const read = await readBiometricToken(account.username);
+        if (read.status === 'cancelled') return;
+        if (read.status === 'missing') {
+            // A chave foi invalidada (digital nova no aparelho) ou o item sumiu: não há o que ler de novo.
+            await deleteBiometricToken(account.username);
+            await saveUserCredentials({ ...account, hasBiometricToken: false });
+            setMessageError(DIGITAL_RECUSADA);
+            setErrorTrigger(Date.now());
+            return;
+        }
+
+        setIsBiometricSigningIn(true);
+        try {
+            const credentials = await authService.refreshToken(read.secret.refreshToken, read.secret.tenantId);
+            await saveCredentials(credentials);
+            // Mesma conta como atual (o _layout navega a partir dela e da sessão).
+            await saveUserCredentials(account);
+        } catch (error) {
+            if (refreshRecusado(error)) {
+                await deleteBiometricToken(account.username);
+                await saveUserCredentials({ ...account, hasBiometricToken: false });
+                setMessageError(DIGITAL_RECUSADA);
+            } else {
+                setMessageError(DIGITAL_SEM_REDE);
+            }
+            setErrorTrigger(Date.now());
+        } finally {
+            setIsBiometricSigningIn(false);
+        }
+    }, [saveCredentials, saveUserCredentials]);
+
     // Biometric authentication logic (like Agility-App)
     useEffect(() => {
         async function handleAuthenticationBiometric() {
+            const current = withLegacyPassword(userCredentialsCurrent, userCredentialsList);
             // Prevenir múltiplos prompts para a MESMA conta, mas voltar a oferecer
             // quando o motorista troca de conta.
             if (!shouldPromptBiometric({
                 isLoadingCredentials,
                 deviceId,
-                current: userCredentialsCurrent,
+                current,
                 attemptedFor: biometricAttemptedFor,
             })) {
                 return;
             }
 
-            const account = userCredentialsCurrent;
-            // Redundante em runtime (o gate acima ja garante), so estreita o tipo.
-            if (!account?.password) return;
+            const account = current;
+            if (!account) return;
 
             setBiometricAttemptedFor(account.username);
+
+            if (account.hasBiometricToken) {
+                await signInWithBiometricToken(account);
+                return;
+            }
+
+            // Conta antiga: a digital ainda libera a senha guardada, uma última vez. O login grava o segredo e a
+            // senha sai do aparelho (onSuccess → ensureBiometricToken).
+            if (!account.password) return;
             if (__DEV__) console.log('[Biometric] Iniciando autenticação biométrica');
 
             const compatible = await LocalAuthentication.hasHardwareAsync();
@@ -165,7 +224,6 @@ export function useLoginController() {
 
             if (result.success) {
                 if (__DEV__) console.log('[Biometric] Autenticação bem-sucedida, chamando signIn');
-                setPassword(account.password);
                 signIn({
                     emailOrUsername: account.username,
                     password: account.password,
@@ -176,11 +234,10 @@ export function useLoginController() {
             }
         }
         handleAuthenticationBiometric();
-    }, [isLoadingCredentials, userCredentialsCurrent, deviceId, biometricAttemptedFor, signIn, tenantInfo]);
+    }, [isLoadingCredentials, userCredentialsCurrent, userCredentialsList, deviceId, biometricAttemptedFor, signIn, tenantInfo, signInWithBiometricToken]);
 
     function handleSubmitForm({ tenantCode, email, password }: FormLoginSchema) {
         setTenantCode(tenantCode);
-        setPassword(password);
         setEmail(email);
         const user = !isEmailField && userCredentialsCurrent
             ? userCredentialsCurrent.username!
@@ -191,7 +248,7 @@ export function useLoginController() {
 
     return {
         // estados
-        isLoadingSignIn,
+        isLoadingSignIn: isLoadingSignIn || isBiometricSigningIn,
         isLoadingCredentials,
         showMultipleAccounts,
         setShowMultipleAccounts,

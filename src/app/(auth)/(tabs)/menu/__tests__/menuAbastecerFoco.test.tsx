@@ -37,7 +37,6 @@ jest.mock('expo-router', () => ({
 jest.mock('@/components/ProfilePhotoPicker', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/components/BiometricToggle', () => ({ BiometricToggle: () => null }));
 jest.mock('@/components/Modal/Modal', () => ({ __esModule: true, default: () => null }));
-jest.mock('../_components/BiometricPasswordPrompt', () => ({ BiometricPasswordPrompt: () => null }));
 jest.mock('../_hooks/useBiometricActivation', () => ({ useBiometricActivation: () => ({}) }));
 jest.mock('@/services', () => ({
     useAuthCredentialsService: () => ({

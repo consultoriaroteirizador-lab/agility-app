@@ -31,7 +31,6 @@ jest.mock('@/components/Modal/Modal', () => ({
     __esModule: true,
     default: ({ isVisible, children }: { isVisible: boolean; children: React.ReactNode }) => (isVisible ? children : null),
 }));
-jest.mock('../_components/BiometricPasswordPrompt', () => ({ BiometricPasswordPrompt: () => null }));
 jest.mock('../_hooks/useBiometricActivation', () => ({ useBiometricActivation: () => ({}) }));
 
 const mockCtx = jest.fn();

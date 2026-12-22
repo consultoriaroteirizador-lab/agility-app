@@ -11,6 +11,7 @@ import { UserAuth, UserCredentials } from "@/services/userAuthInfo/UserAuthInfoT
 import { EnhancedError } from "@/utils/errors";
 
 import { authCredentialsStorage } from "../authCredentialsStorage";
+import { deleteBiometricToken } from "../biometricToken";
 import { refreshRecusado } from "../refreshFailure";
 import { AuthCredentialsState } from "../useAuthCredentialsService";
 import { userCredentialsStorage } from "../userCredentialsStorage";
@@ -58,7 +59,10 @@ export function AuthCredentialsProvider({ children }: PropsWithChildren) {
         setIsLoading(false);
     }, [refreshUserCredentialsList]);
 
+    // "Remover conta" do login. O logout (removeCredentials) não passa aqui: a conta e o segredo da digital ficam,
+    // para o motorista voltar pela digital.
     const removeUserCredentials = useCallback(async (uc: UserCredentials): Promise<void> => {
+        await deleteBiometricToken(uc.username);
         await userCredentialsStorage.remove(uc);
         // Ler o "current" do storage para evitar dependência circular com o state
         // userCredentialsCurrent — que recriaria este callback a cada mudança e

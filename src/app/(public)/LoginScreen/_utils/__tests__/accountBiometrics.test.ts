@@ -1,6 +1,6 @@
 import { UserCredentials } from '@/services/userAuthInfo/UserAuthInfoType';
 
-import { isBiometricPendingNextLogin, resolveCredentialsToSave, shouldPromptBiometric } from '../accountBiometrics';
+import { isBiometricPendingNextLogin, resolveCredentialsToSave, shouldPromptBiometric, withLegacyPassword } from '../accountBiometrics';
 
 const contaA: UserCredentials = {
   username: 'ana@transportadora.com',
@@ -22,7 +22,6 @@ describe('resolveCredentialsToSave — preferencia de biometria por conta', () =
     // Ana (biometria ativa) estava logada e o motorista adiciona a conta do Carlos.
     const saved = resolveCredentialsToSave({
       username: 'carlos@transportadora.com',
-      password: 'senhaC',
       savedList: [contaA],
       profileName: 'Carlos',
       profileAlias: null,
@@ -38,7 +37,6 @@ describe('resolveCredentialsToSave — preferencia de biometria por conta', () =
   it('mantem a preferencia da propria conta ao trocar para uma conta ja salva', () => {
     const saved = resolveCredentialsToSave({
       username: contaB.username,
-      password: 'senhaB',
       savedList: [contaA, contaB],
       profileName: null,
       profileAlias: null,
@@ -52,7 +50,6 @@ describe('resolveCredentialsToSave — preferencia de biometria por conta', () =
   it('preserva a biometria ativa da conta que esta entrando', () => {
     const saved = resolveCredentialsToSave({
       username: contaA.username,
-      password: 'senhaA',
       savedList: [contaA, contaB],
       profileName: 'Ana Silva',
       profileAlias: 'ana',
@@ -66,7 +63,6 @@ describe('resolveCredentialsToSave — preferencia de biometria por conta', () =
   it('casa o usuario ignorando caixa e espacos', () => {
     const saved = resolveCredentialsToSave({
       username: '  ANA@Transportadora.com ',
-      password: 'senhaA',
       savedList: [contaA],
       profileName: null,
       profileAlias: null,
@@ -79,7 +75,6 @@ describe('resolveCredentialsToSave — preferencia de biometria por conta', () =
     expect(
       resolveCredentialsToSave({
         username: 'novo@transportadora.com',
-        password: 'x',
         savedList: null,
         profileName: 'Novo',
         profileAlias: null,
@@ -167,5 +162,38 @@ describe('isBiometricPendingNextLogin', () => {
 
     expect(shouldPromptBiometric({ ...base, current: contaA })).toBe(true);
     expect(isBiometricPendingNextLogin(contaA)).toBe(false);
+  });
+});
+
+describe('token da digital no lugar da senha', () => {
+  const comToken: UserCredentials = { username: 'ana@transportadora.com', name: 'Ana', allowsBiometrics: true, hasBiometricToken: true };
+  const base = { isLoadingCredentials: false, deviceId: 'device-1', attemptedFor: null };
+
+  it('o registro a salvar nunca leva a senha, nem a da conta antiga', () => {
+    const saved = resolveCredentialsToSave({ username: contaA.username, savedList: [contaA], profileName: null, profileAlias: null });
+    expect(saved).not.toHaveProperty('password');
+  });
+
+  it('o registro a salvar mantém se a conta já tem o segredo', () => {
+    expect(resolveCredentialsToSave({ username: comToken.username, savedList: [comToken] }).hasBiometricToken).toBe(true);
+    expect(resolveCredentialsToSave({ username: 'novo@x.com', savedList: [comToken] })).not.toHaveProperty('hasBiometricToken');
+  });
+
+  it('oferece a digital para conta com o segredo e sem senha', () => {
+    expect(shouldPromptBiometric({ ...base, current: comToken })).toBe(true);
+    expect(isBiometricPendingNextLogin(comToken)).toBe(false);
+  });
+
+  it('segredo perdido (chave invalidada, token recusado): não oferece e a tela avisa', () => {
+    const semToken = { ...comToken, hasBiometricToken: false };
+    expect(shouldPromptBiometric({ ...base, current: semToken })).toBe(false);
+    expect(isBiometricPendingNextLogin(semToken)).toBe(true);
+  });
+
+  it('withLegacyPassword: busca a senha antiga na lista quando o "current" foi regravado sem ela', () => {
+    const currentSemSenha = { ...contaA, password: undefined };
+    expect(withLegacyPassword(currentSemSenha, [contaB, contaA])?.password).toBe('senhaA');
+    expect(withLegacyPassword(comToken, [comToken])).toBe(comToken);
+    expect(withLegacyPassword(null, [contaA])).toBeNull();
   });
 });

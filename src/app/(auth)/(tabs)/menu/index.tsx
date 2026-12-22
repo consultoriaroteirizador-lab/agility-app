@@ -11,7 +11,6 @@ import { useAuthCredentialsService } from '@/services';
 import { useOutboxItems } from '@/services/outbox';
 import { measure } from '@/theme';
 
-import { BiometricPasswordPrompt } from './_components/BiometricPasswordPrompt';
 import { useBiometricActivation } from './_hooks/useBiometricActivation';
 
 /** O aviso do "Sair" para o que ainda está na fila: a frase do abastecimento se só há abastecimento. */
@@ -130,8 +129,7 @@ export default function MenuScreen() {
     // router.replace será chamado automaticamente pelo removeCredentials
   }
   const { userCredentialsCurrent } = useAuthCredentialsService();
-  // Ligar a digital sem a senha em mãos (o caso de quem reabriu o app) abre um
-  // pedido de confirmação em vez de gravar só a preferência — ver o hook.
+  // Ligar grava o token da sessão como segredo da digital; desligar o apaga (ver o hook).
   const biometrics = useBiometricActivation();
 
 
@@ -231,22 +229,11 @@ export default function MenuScreen() {
           isLoading={biometrics.isSaving}
           disabled={!userCredentialsCurrent}
           onToggle={biometrics.toggle}
-          // Continua valendo para quem JÁ tem `allowsBiometrics: true` gravado sem
-          // senha (instalações anteriores ao pedido de confirmação): a digital
-          // volta sozinha no próximo login digitado, e a tela diz isso.
+          // Ligada sem o segredo (gravação cancelada, chave invalidada, token recusado):
+          // o próximo login com senha grava de novo, e a tela diz isso.
           pendingNextLogin={isBiometricPendingNextLogin(userCredentialsCurrent)}
         />
       </Box>
-
-      <BiometricPasswordPrompt
-        visible={biometrics.isPrompting}
-        password={biometrics.password}
-        setPassword={biometrics.setPassword}
-        errorMessage={biometrics.errorMessage}
-        isLoading={biometrics.isSaving}
-        onConfirm={biometrics.confirmPassword}
-        onCancel={biometrics.cancelPrompt}
-      />
 
       {/* Modal de Confirmação de Saída */}
       {popupSair && (
