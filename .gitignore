@@ -57,3 +57,17 @@ graphify-out/
 !.env.example
 google-play-service-account.json
 *-service-account.json
+
+# Lixo local que não deve entrar no repositório: logs e dumps de crash (JVM do
+# Gradle/Android Studio), workspaces do editor e prints de depuração na raiz.
+*.log
+hs_err_pid*
+replay_pid*
+*.code-workspace
+/*.png
+/start-body.json
+
+# Ferramentas locais de IA/edição
+.kilo/
+.impeccable/
+.superpowers/

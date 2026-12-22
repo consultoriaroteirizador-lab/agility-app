@@ -1,19 +1,6 @@
-// src/navigation/notificationRoutes.ts
 import { router, Href } from "expo-router";
 
 import type { DestinoNotificacao } from "@/domain/agility/notification/notificationTarget";
-
-export type NotificationRoute =
-    | "home"
-    | "membership"
-    | "shopping"
-    | "withdrawal"
-    | "invoice"
-    | "giftCard"
-    | "recharge"
-    | "privateLabel"
-    | "menu"
-    | string; // Para rotas customizadas
 
 /**
  * Link de notificação cai numa tela dentro da pilha de uma aba (Menu, Suporte, Ofertas). Sem
@@ -41,46 +28,14 @@ function goToSupportChat(params?: any) {
     }, COM_ANCORA);
 }
 
+/**
+ * Nome de rota (campo `route` do push, ou `nomeada` da central de notificações) → tela.
+ * Só destinos que existem neste app: um nome fora do mapa cai em `navigateToNotificationRoute`,
+ * que tenta o caminho direto.
+ */
 export const notificationRoutes: Record<string, (params?: any) => void> = {
     // Home
     home: () => router.replace('/(auth)/(tabs)' as Href),
-
-    // Membership
-    membership: () => router.navigate('/(auth)/Membership/HomeScreenMembership' as Href),
-    withdrawal: () => router.navigate('/(auth)/Membership/WithDrawal/WithDrawalOnboardingScreen' as Href),
-    withdrawalResume: () => router.navigate('/(auth)/Membership/WithDrawal/WithDrawalResumeScreen' as Href),
-    withdrawalPIX: () => router.navigate('/(auth)/Membership/WithDrawal/WithDrawalPIXReceiptMethodScreen' as Href),
-    withdrawalConfirmation: () => router.navigate('/(auth)/Membership/WithDrawal/WithDrawalConfirmationDataScreen' as Href),
-    withdrawalRequest: () => router.navigate('/(auth)/Membership/WithDrawal/WithdrawalRequestScreen' as Href),
-    invoice: () => router.navigate('/(auth)/Membership/Invoice' as Href),
-    establishment: () => router.navigate('/(auth)/Membership/EstablishmentScreen' as Href),
-    indicateCompany: () => router.navigate('/(auth)/Membership/IndicateCompanyScreen' as Href),
-    presentationMembership: () => router.navigate('/(auth)/Membership/PresentationMembershipScreen' as Href),
-    changePasswordMember: () => router.navigate('/(auth)/Membership/Card/Password' as Href),
-    membershipCards: () => router.navigate('/(auth)/Membership/MembershipCardsScreen' as Href),
-
-    // Shopping
-    shopping: () => router.navigate('/(auth)/Shopping/GiftCard/HomeScreenShopping' as Href),
-    giftCard: () => router.navigate('/(auth)/Shopping/GiftCard/HomeScreenShopping' as Href),
-    giftCardDetail: () => router.navigate('/(auth)/Shopping/GiftCard/GiftCardDetailScreen' as Href),
-    isGift: () => router.navigate('/(auth)/Shopping/GiftCard/IsGiftScreen' as Href),
-    sendTo: () => router.navigate('/(auth)/Shopping/GiftCard/SendToScreen' as Href),
-    resendEmail: () => router.navigate('/(auth)/Shopping/GiftCard/ResendEmailScreen' as Href),
-    receipt: () => router.navigate('/(auth)/Shopping/ReceiptScreen' as Href),
-    qrCode: () => router.navigate('/(auth)/Shopping/QrCodeScreen' as Href),
-    paymentForm: () => router.navigate('/(auth)/Shopping/PaymentFormScreen' as Href),
-    resumeBuyProduct: () => router.navigate('/(auth)/Shopping/ResumeBuyProductScreen' as Href),
-
-    // Recharge
-    recharge: () => router.navigate('/(auth)/Shopping/Recharge/HomeScreenShoppingRecharge' as Href),
-    rechargePhoneNumber: () => router.navigate('/(auth)/Shopping/Recharge/RechargePhoneNumberScreen' as Href),
-    rechargeDetail: () => router.navigate('/(auth)/Shopping/Recharge/RechargeDetailScreen' as Href),
-
-    // Private Label
-    privateLabel: () => router.navigate('/(auth)/PrivateLabel/HomeScreenPrivateLabel' as Href),
-    vipCardOffers: () => router.navigate('/(auth)/PrivateLabel/VipCardOffersScreen' as Href),
-    invoicePrivateLabel: () => router.navigate('/(auth)/PrivateLabel/Invoice' as Href),
-    validationPinPrivateLabel: () => router.navigate('/(auth)/PrivateLabel/ValidationPInPrivateLabelScreen' as Href),
 
     // Ofertas (oferta de rota em tempo real)
     ofertas: (params?: any) => params?.id
@@ -98,20 +53,12 @@ export const notificationRoutes: Record<string, (params?: any) => void> = {
     chat: (params?: any) => goToSupportChat(params),
     // Chat de suporte (abre a conversa específica via param `id` = chatId)
     suporte: (params?: any) => goToSupportChat(params),
-    serviceChannel: () => router.navigate('/(auth)/MenuScreen/ServiceChannelScreen' as Href),
-    changePassword: () => router.navigate('/(auth)/MenuScreen/ChangePasswordScreen' as Href),
-    termsMenu: () => router.navigate('/(auth)/MenuScreen/Terms' as Href),
 
     // Auth
-    success: () => router.replace('/(auth)/SuccessScreen' as Href),
-    termAndConditions: () => router.navigate('/(auth)/TermAndConditionsScreen' as Href),
     registerAllowsBiometric: () => router.replace('/(auth)/RegisterAllowsBiometricScreen' as Href),
 
     // Public
     login: () => router.replace('/(public)/LoginScreen' as Href),
-    onboarding: () => router.replace('/(public)/OnboardingScreen' as Href),
-
-
 };
 
 /**

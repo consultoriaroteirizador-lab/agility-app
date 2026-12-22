@@ -1,13 +1,11 @@
 import React from 'react';
 import { Dimensions } from 'react-native';
 
-
-import { $shadowProps } from '@theme';
-
 import { Box, BoxBackGroundProps } from '@/components/BoxBackGround/BoxBackGround';
 import { LocalIcon, LocalIconProps } from '@/components/Icon/LocalIcon';
 import { Text } from '@/components/Text/Text';
 import { Toast, ToastType } from '@/services/Toast/ToastType';
+import { $shadowProps } from '@/theme';
 
 
 

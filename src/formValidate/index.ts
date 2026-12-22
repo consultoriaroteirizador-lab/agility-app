@@ -1,7 +1,0 @@
-export * from './formAliasSchema'
-export * from './passwordRule'
-export * from './formDataUserSchema'
-export * from './formForgotPasswordSchema'
-export * from './formLoginSchema'
-export * from './formRegisterPasswordSchema'
-export * from './formTaxNumberSchema'

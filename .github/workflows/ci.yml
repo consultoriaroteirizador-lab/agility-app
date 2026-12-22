@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# Um push novo na mesma PR cancela a execução anterior, que já ficou velha.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verificar:
+    name: Lint, typecheck e testes
+    # Runner hospedado pelo GitHub: os self-hosted da VM do Harbor atendem o
+    # agility-services e o agility-frontend-platform.
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 20
+          cache: yarn
+
+      - name: Instalar dependências
+        run: yarn install --frozen-lockfile --non-interactive
+
+      - name: Lint
+        run: yarn lint
+
+      # `.expo/types/router.d.ts` (rotas tipadas) e `expo-env.d.ts` são gerados pelo
+      # `expo start` e não são versionados; sem eles o tsc checa o resto normalmente.
+      - name: Typecheck
+        run: yarn typecheck
+
+      - name: Testes
+        run: yarn test:ci
