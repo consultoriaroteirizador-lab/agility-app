@@ -19,7 +19,10 @@ export function useOutboxOwner(): string | null {
   return outboxOwner(authCredentials?.tenantId, userAuth?.id)
 }
 
-/** Esperas entre as novas tentativas depois que o envio parou por rede: 5 s, 10 s, 20 s, 40 s e daí a cada 60 s. */
+/**
+ * Esperas entre as novas tentativas depois que o envio parou por rede ou deixou uma rota presa por 5xx: 5 s, 10 s,
+ * 20 s, 40 s e daí a cada 60 s.
+ */
 const ESPERAS_MS = [5_000, 10_000, 20_000, 40_000, 60_000]
 
 /** A espera antes da tentativa `n` (0 = a primeira depois da parada). */
@@ -33,7 +36,7 @@ export function esperaDaTentativa(n: number): number {
  *
  * Quando a drenagem para por rede com o aparelho dizendo que tem rede (sinal fraco, servidor lento), nenhum desses
  * gatilhos vem: ela agenda sozinha uma nova tentativa (`esperaDaTentativa`), e a espera volta ao começo quando um
- * envio passa. Sem rede não tenta nem agenda: quem drena é o aviso de que a conexão voltou (expo-network ou o
+ * envio passa. O mesmo vale quando um 5xx deixou uma rota presa (`heldByServer`). Sem rede não tenta nem agenda: quem drena é o aviso de que a conexão voltou (expo-network ou o
  * onlineManager). Wi-Fi sem internet conta como rede: aí a tentativa sai e cai no agendamento acima.
  */
 export function useOutboxSync(): void {
@@ -56,13 +59,14 @@ export function useOutboxSync(): void {
       drainOutbox(owner, undefined, { isCurrent: () => current })
         .then(result => {
           if (!current) return
-          if (!result.stoppedOnNetwork) {
+          // Rota presa por 5xx: nenhum outro gatilho vem (a rede não muda), então ela também agenda, na mesma escada.
+          if (!result.stoppedOnNetwork && !result.heldByServer) {
             tentativa = 0
             return
           }
           if (result.sent > 0) tentativa = 0
           // O envio caiu por rede: confere se o aparelho ainda tem rede (o aviso do Android pode ter vindo errado).
-          reconferirRede()
+          if (result.stoppedOnNetwork) reconferirRede()
           if (!onlineManager.isOnline() || timer) return
           timer = setTimeout(drain, esperaDaTentativa(tentativa++))
         })

@@ -5,7 +5,7 @@ import { toPendingFuelEntry } from '../fuelEntryPending';
 jest.mock('@/services/outbox', () => ({ getOutboxStore: jest.fn(), deleteOutboxFiles: jest.fn() }));
 
 function item(payload: unknown): OutboxItem {
-    return { id: 'k', kind: 'FUEL_ENTRY', owner: 't:u', payload, files: [], status: 'PENDING', attempts: 0, lastError: null, createdAt: 1 };
+    return { id: 'k', kind: 'FUEL_ENTRY', owner: 't:u', payload, files: [], status: 'PENDING', attempts: 0, lastError: null, createdAt: 1, firstFailedAt: null };
 }
 
 const SAVED = {

@@ -8,7 +8,7 @@ import { createMemoryOutboxStore } from '../memoryOutboxStore'
 import { requestOutboxDrain } from '../outboxEvents'
 import { esperaDaTentativa, useOutboxSync } from '../useOutboxSync'
 
-jest.mock('../drainOutbox', () => ({ drainOutbox: jest.fn().mockResolvedValue({ sent: 0, failed: 0, stoppedOnNetwork: false }) }))
+jest.mock('../drainOutbox', () => ({ drainOutbox: jest.fn().mockResolvedValue({ sent: 0, failed: 0, stoppedOnNetwork: false, heldByServer: false }) }))
 jest.mock('../getOutboxStore', () => ({ getOutboxStore: jest.fn() }))
 jest.mock('expo-network', () => ({ addNetworkStateListener: jest.fn(() => ({ remove: jest.fn() })) }))
 
@@ -92,8 +92,8 @@ describe('useOutboxSync', () => {
 })
 
 describe('nova tentativa depois de parar por rede', () => {
-  const PAROU = { sent: 0, failed: 0, stoppedOnNetwork: true }
-  const ENVIOU = { sent: 1, failed: 0, stoppedOnNetwork: false }
+  const PAROU = { sent: 0, failed: 0, stoppedOnNetwork: true, heldByServer: false }
+  const ENVIOU = { sent: 1, failed: 0, stoppedOnNetwork: false, heldByServer: false }
   let r: TestRenderer.ReactTestRenderer | undefined
 
   beforeEach(() => {
@@ -106,7 +106,7 @@ describe('nova tentativa depois de parar por rede', () => {
     r = undefined
     onlineManager.setOnline(true)
     jest.useRealTimers()
-    drain.mockReset().mockResolvedValue({ sent: 0, failed: 0, stoppedOnNetwork: false })
+    drain.mockReset().mockResolvedValue({ sent: 0, failed: 0, stoppedOnNetwork: false, heldByServer: false })
   })
 
   async function montar() {
@@ -155,7 +155,7 @@ describe('nova tentativa depois de parar por rede', () => {
     drain
       .mockResolvedValueOnce(PAROU)
       .mockResolvedValueOnce(PAROU)
-      .mockResolvedValueOnce({ sent: 2, failed: 0, stoppedOnNetwork: true })
+      .mockResolvedValueOnce({ sent: 2, failed: 0, stoppedOnNetwork: true, heldByServer: false })
       .mockResolvedValue(PAROU)
     await montar()
     await passar(5_000)
@@ -223,5 +223,22 @@ describe('nova tentativa depois de parar por rede', () => {
     r = undefined
     await passar(120_000)
     expect(drain).toHaveBeenCalledTimes(1)
+  })
+
+  it('rota presa por 5xx (sem parar por rede): também tenta de novo sozinha, na mesma escada', async () => {
+    drain.mockResolvedValue({ sent: 1, failed: 0, stoppedOnNetwork: false, heldByServer: true })
+    await montar()
+    expect(drain).toHaveBeenCalledTimes(1)
+    await passar(5_000)
+    expect(drain).toHaveBeenCalledTimes(2)
+
+    // Sem envio que passe, a espera cresce como na parada por rede.
+    drain.mockResolvedValue({ sent: 0, failed: 0, stoppedOnNetwork: false, heldByServer: true })
+    await passar(5_000)
+    expect(drain).toHaveBeenCalledTimes(3)
+    await passar(9_999)
+    expect(drain).toHaveBeenCalledTimes(3)
+    await passar(1)
+    expect(drain).toHaveBeenCalledTimes(4)
   })
 })

@@ -11,6 +11,8 @@ export interface OutboxRow {
   attempts: number
   last_error: string | null
   created_at: number
+  /** Nula até a primeira falha 5xx; ausente em linha lida antes da migração. */
+  first_failed_at?: number | null
 }
 
 export const CORRUPTED_ROW_MESSAGE = 'Dados do envio corrompidos.'
@@ -30,6 +32,7 @@ export function toOutboxItem(row: OutboxRow): OutboxItem {
     owner: row.owner,
     attempts: row.attempts,
     createdAt: row.created_at,
+    firstFailedAt: row.first_failed_at ?? null,
   }
   let payload: unknown
   let files: unknown

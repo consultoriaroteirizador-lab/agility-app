@@ -104,4 +104,54 @@ describe('SyncNotices', () => {
         act(() => r.update(<ThemeProvider theme={theme}><SyncNotices routingId="r1" /></ThemeProvider>));
         expect(JSON.stringify(r.toJSON())).toBe("null");
     });
+
+    describe('ação presa há mais de 2 h (servidor recusando com 5xx)', () => {
+        const HORA = 60 * 60 * 1000;
+        const presa = (over: Record<string, unknown>) => ({
+            id: 'p1', kind: 'SERVICE_COMPLETION', status: 'PENDING', lastError: 'Internal server error',
+            payload: { routingId: 'r1', serviceId: 's1' }, firstFailedAt: Date.now() - 2 * HORA - 60_000, ...over,
+        });
+        const renderCom = (stopCodes?: Record<string, string>) => {
+            let r!: TestRenderer.ReactTestRenderer;
+            act(() => {
+                r = TestRenderer.create(
+                    <ThemeProvider theme={theme}>
+                        <SyncNotices routingId="r1" stopCodes={stopCodes} />
+                    </ThemeProvider>,
+                );
+            });
+            return r;
+        };
+
+        it('mostra a ação e a parada, com a frase para falar com a central, sem botão de descartar', () => {
+            mockFailed = [presa({})];
+            const r = renderCom({ s1: 'P-9' });
+            const json = JSON.stringify(r.toJSON());
+            expect(json).toContain('Conclusão da parada P-9: Não conseguimos registrar esta ação. Fale com a central.');
+            expect(r.root.findAllByProps({ testID: 'descartar-p1' })).toHaveLength(0);
+        });
+
+        it('ação da rota (sem parada): o nome da ação basta', () => {
+            mockFailed = [presa({ kind: 'ROUTING_COMPLETE', payload: { routingId: 'r1' } })];
+            expect(JSON.stringify(renderCom().toJSON())).toContain('Encerramento da rota: Não conseguimos registrar esta ação.');
+        });
+
+        it.each([
+            ['falhando há menos de 2 h', { firstFailedAt: Date.now() - 2 * HORA + 60_000 }],
+            ['sem falha do servidor (só rede)', { firstFailedAt: null }],
+            ['de outra rota', { payload: { routingId: 'r2', serviceId: 's1' } }],
+        ])('%s: não avisa', (_label, over) => {
+            mockFailed = [presa(over)];
+            expect(JSON.stringify(renderCom({ s1: 'P-9' }).toJSON())).toBe('null');
+        });
+
+        it('recusada de vez (FAILED) mostra só o "Não enviado" com Descartar, não o aviso de presa', () => {
+            mockFailed = [presa({ status: 'FAILED', lastError: 'Parada já concluída' })];
+            const r = renderCom({ s1: 'P-9' });
+            const json = JSON.stringify(r.toJSON());
+            expect(json).toContain('Não enviado: Parada já concluída');
+            expect(json).not.toContain('Fale com a central');
+            expect(r.root.findAllByProps({ testID: 'descartar-p1' }).length).toBeGreaterThan(0);
+        });
+    });
 });

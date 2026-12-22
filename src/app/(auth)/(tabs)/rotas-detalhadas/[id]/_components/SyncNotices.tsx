@@ -1,6 +1,7 @@
 /**
  * Avisos do que aconteceu com o que o motorista fez sem internet: a central vai revisar (conflito), o código
- * digitado não confere, a central já decidiu, ou a ação foi recusada ("Não enviado"). Só aparece com algo a dizer.
+ * digitado não confere, a central já decidiu, a ação foi recusada ("Não enviado") ou o servidor a recusa há mais de
+ * 2 h e ela continua tentando. Só aparece com algo a dizer.
  */
 import { useRef } from 'react'
 
@@ -8,6 +9,7 @@ import { Box, Text, TouchableOpacityBox } from '@/components'
 import type { SyncNotice } from '@/services/offline/syncNoticesStorage'
 import { useSyncNotices } from '@/services/offline/useSyncNotices'
 import { discardOutboxItem } from '@/services/outbox/discardOutboxItem'
+import type { OutboxItem, OutboxKind } from '@/services/outbox/outboxTypes'
 import { useOutboxItems } from '@/services/outbox/useOutboxSync'
 import { useToastService } from '@/services/Toast/useToast'
 
@@ -26,13 +28,57 @@ function routingIdOf(payload: unknown): string | undefined {
   return typeof id === 'string' ? id : undefined
 }
 
-export function SyncNotices({ routingId }: { routingId: string }) {
+function serviceIdOf(payload: unknown): string | undefined {
+  const id = (payload as { serviceId?: unknown } | null)?.serviceId
+  return typeof id === 'string' ? id : undefined
+}
+
+/** Há quanto tempo a ação leva erro do servidor antes de o motorista ser avisado. */
+export const PRESA_HA_MS = 2 * 60 * 60 * 1000
+
+const NOME_DA_ACAO: Record<OutboxKind, string> = {
+  ROUTING_START: 'Início da rota',
+  SERVICE_START: 'A caminho',
+  SERVICE_ATTENDANCE: 'Início do atendimento',
+  LINE_CHECK: 'Conferência dos itens',
+  FORM_ANSWER: 'Formulário',
+  SERVICE_COMPLETION: 'Conclusão',
+  SERVICE_OCCURRENCE: 'Ocorrência',
+  ROUTING_COMPLETE: 'Encerramento da rota',
+  FUEL_ENTRY: 'Abastecimento',
+}
+
+/** "Conclusão da parada P-9: Não conseguimos registrar esta ação. Fale com a central." */
+export function textoDaAcaoPresa(item: OutboxItem, stopCode?: string): string {
+  const acao = `${NOME_DA_ACAO[item.kind] ?? 'Ação'}${stopCode ? ` da parada ${stopCode}` : ''}`
+  return `${acao}: Não conseguimos registrar esta ação. Fale com a central.`
+}
+
+/**
+ * A ação segue PENDING (a fila não desiste: num deploy todo envio leva 5xx), mas o servidor a recusa há mais de
+ * 2 h. O motorista não tem o que fazer no app; quem destrava é a central, então o aviso não tem "Descartar".
+ */
+function presaHaTempoDemais(item: OutboxItem, agora: number): boolean {
+  return item.status === 'PENDING' && typeof item.firstFailedAt === 'number' && agora - item.firstFailedAt > PRESA_HA_MS
+}
+
+export interface SyncNoticesProps {
+  routingId: string
+  /** Código da parada (identificationCode) por serviceId, para dizer em qual parada está a ação presa. */
+  stopCodes?: Record<string, string>
+}
+
+export function SyncNotices({ routingId, stopCodes }: SyncNoticesProps) {
   const { notices, dismiss } = useSyncNotices(routingId)
   const { showToast } = useToastService()
   const descartando = useRef(false)
-  const failed = useOutboxItems().filter(item => item.status === 'FAILED' && routingIdOf(item.payload) === routingId)
+  const daRota = useOutboxItems().filter(item => routingIdOf(item.payload) === routingId)
+  const failed = daRota.filter(item => item.status === 'FAILED')
+  // Relido a cada mudança na fila: cada nova tentativa (até 60 s) grava a falha e redesenha.
+  const agora = Date.now()
+  const presas = daRota.filter(item => presaHaTempoDemais(item, agora))
 
-  if (notices.length === 0 && failed.length === 0) return null
+  if (notices.length === 0 && failed.length === 0 && presas.length === 0) return null
 
   // Tira da fila (e as fotos). A projeção local já saiu quando o envio foi recusado (`settleRouteAction`).
   async function descartar(id: string) {
@@ -76,6 +122,16 @@ export function SyncNotices({ routingId }: { routingId: string }) {
           </TouchableOpacityBox>
         </Box>
       ))}
+      {presas.map(item => {
+        const serviceId = serviceIdOf(item.payload)
+        return (
+          <Box key={item.id} testID={`presa-${item.id}`}>
+            <Text preset="text13" color="colorTextWarning">
+              {textoDaAcaoPresa(item, serviceId ? stopCodes?.[serviceId] : undefined)}
+            </Text>
+          </Box>
+        )
+      })}
       {failed.map(item => (
         <Box key={item.id} flexDirection="row" alignItems="center" gap="x8">
           <Text preset="text13" color="colorTextWarning" flex={1}>

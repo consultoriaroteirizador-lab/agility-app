@@ -21,6 +21,11 @@ export interface OutboxItem {
   attempts: number
   lastError: string | null
   createdAt: number
+  /**
+   * Quando o servidor recusou o item pela primeira vez com 5xx (ms). Sem rede, 401, 408 e 429 não contam: não dizem
+   * nada sobre o item. Mostra ao motorista a ação presa há tempo demais (`SyncNotices`).
+   */
+  firstFailedAt: number | null
 }
 
 export type OutboxNewItem = Pick<OutboxItem, 'id' | 'kind' | 'owner' | 'payload' | 'files'>
@@ -33,6 +38,7 @@ export interface OutboxStore {
   /** apaga a linha */
   markSent(id: string): Promise<void>
   markFailed(id: string, message: string): Promise<void>
-  bumpAttempt(id: string, message: string): Promise<void>
+  /** `serverError`: a falha foi 5xx do servidor; grava `firstFailedAt` se ainda não houver. */
+  bumpAttempt(id: string, message: string, opts?: { serverError?: boolean }): Promise<void>
   discard(id: string): Promise<void>
 }
