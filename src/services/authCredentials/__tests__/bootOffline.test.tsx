@@ -14,6 +14,8 @@ import {
   AuthCredentialsProvider,
 } from '@/services/authCredentials/Providers/AuthCredentialsProvider';
 
+// O logout revoga o token de rastreamento com um DELETE de verdade: fora daqui, sem rede no teste.
+jest.mock('@/services/location/trackingToken', () => ({ revogarTokenDeRastreamento: jest.fn().mockResolvedValue(undefined) }));
 jest.mock('@/routes', () => ({
   goLoginScreen: jest.fn(),
   goHomeScreen: jest.fn(),

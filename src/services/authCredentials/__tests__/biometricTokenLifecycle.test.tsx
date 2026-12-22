@@ -35,6 +35,9 @@ jest.mock('expo-crypto', () => ({
     digestStringAsync: jest.fn().mockResolvedValue('abcdef0123456789abcdef'),
 }));
 
+const mockRevogar = jest.fn().mockResolvedValue(undefined);
+jest.mock('@/services/location/trackingToken', () => ({ revogarTokenDeRastreamento: (...a: unknown[]) => mockRevogar(...a) }));
+
 /* eslint-disable @typescript-eslint/no-require-imports */
 const { AuthCredentialsContext, AuthCredentialsProvider } = require('@/services/authCredentials/Providers/AuthCredentialsProvider');
 const { userCredentialsStorage } = require('@/services/authCredentials/userCredentialsStorage');
@@ -80,6 +83,15 @@ it('logout mantém o segredo e a conta', async () => {
     });
     expect(mockDeleteSecure).not.toHaveBeenCalled();
     expect(mockStored.UserCredentialsAgilityApp).toEqual([CONTA]);
+    act(() => tree.unmount());
+});
+
+it('logout revoga o token de rastreamento (melhor esforço) e apaga o guardado', async () => {
+    const tree = await montar();
+    await act(async () => {
+        await ctx.removeCredentials();
+    });
+    expect(mockRevogar).toHaveBeenCalledTimes(1);
     act(() => tree.unmount());
 });
 

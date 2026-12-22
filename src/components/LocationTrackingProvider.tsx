@@ -17,6 +17,7 @@ import { initializeGeofenceService, cleanupGeofenceService } from '@/services/ge
 import { useLocationTracking, updateBackgroundGeolocationAuth } from '@/services/location';
 import { initializeBackgroundGeolocation, cleanupBackgroundGeolocation, onAuthRefreshed, requestCurrentPosition } from '@/services/location/backgroundLocationService';
 import { shouldTrack, trackingInputsSettled } from '@/services/location/trackingGate';
+import { obterTokenDeRastreamento, type TrackingToken } from '@/services/location/trackingToken';
 import { logDeFalha } from '@/services/network/logDeFalha';
 import { useOfferAlert } from '@/services/offer/OfferAlertProvider';
 import { recordCentralReview } from '@/services/offline/centralReview';
@@ -54,6 +55,14 @@ export function LocationTrackingProvider({ children }: { children: React.ReactNo
   // sdkReady em state (não ref) pra que o effect de "start tracking" só
   // dispare quando o SDK tiver finalizado a inicialização assíncrona.
   const [sdkReady, setSdkReady] = useState(false);
+  const sdkReadyRef = useRef(false);
+  sdkReadyRef.current = sdkReady;
+  // Token só de rastreamento (trk_) que o SDK usa. null: o SDK segue com o JWT (rota não publicada, ou falha sem
+  // guardado). O pedido vem antes do init; a guarda evita um segundo init enquanto ele espera a resposta.
+  const [trackingToken, setTrackingToken] = useState<TrackingToken | null>(null);
+  const trackingTokenRef = useRef(trackingToken);
+  trackingTokenRef.current = trackingToken;
+  const initEmCurso = useRef(false);
 
   // Rastreamento liga quando o motorista está em rota IN_PROGRESS OU marcado
   // disponível (toggle da home) — ver shouldTrack. Disponível-ocioso também é
@@ -137,7 +146,7 @@ export function LocationTrackingProvider({ children }: { children: React.ReactNo
   // entram nessas deps e re-disparam o effect, mas o guard isInitialized
   // garante no-op. Cleanup do SDK fica no effect [2] abaixo.
   useEffect(() => {
-    if (!driverId || isInitialized.current) return;
+    if (!driverId || isInitialized.current || initEmCurso.current) return;
     const accessToken = authCredentials?.accessToken;
     const tenantId = authCredentials?.tenantId;
     if (!accessToken || !tenantId) return;
@@ -146,16 +155,30 @@ export function LocationTrackingProvider({ children }: { children: React.ReactNo
       ? Math.floor(new Date(authCredentials.expiration).getTime() / 1000)
       : undefined;
 
+    initEmCurso.current = true;
     (async () => {
       try {
+        // Início do rastreamento: token novo antes do ready, para a config que o SDK grava em disco já nascer só
+        // com o trk_. Nunca rejeita; null mantém o JWT de antes.
+        const tk = await obterTokenDeRastreamento({ tenantId, driverId }, { forcar: true });
+        setTrackingToken(tk);
         console.log('[LocationTrackingProvider] Inicializando Background Geolocation SDK...');
-        await initializeBackgroundGeolocation({ driverId, accessToken, tenantId, refreshToken, expiresAt });
+        await initializeBackgroundGeolocation({
+          driverId,
+          accessToken,
+          tenantId,
+          refreshToken,
+          expiresAt,
+          ...(tk ? { trackingToken: tk } : {}),
+        });
         initializeGeofenceService();
         isInitialized.current = true;
         setSdkReady(true);
         console.log('[LocationTrackingProvider] SDK inicializado');
       } catch (error) {
         console.error('[LocationTrackingProvider] Erro ao inicializar SDK:', error);
+      } finally {
+        initEmCurso.current = false;
       }
     })();
   }, [driverId, authCredentials?.accessToken, authCredentials?.tenantId]);
@@ -171,6 +194,7 @@ export function LocationTrackingProvider({ children }: { children: React.ReactNo
         cleanupBackgroundGeolocation();
         isInitialized.current = false;
         setSdkReady(false);
+        setTrackingToken(null);
       }
     };
   }, [driverId]);
@@ -224,10 +248,12 @@ export function LocationTrackingProvider({ children }: { children: React.ReactNo
       expiresAt: authCredentials.expiration
         ? Math.floor(new Date(authCredentials.expiration).getTime() / 1000)
         : undefined,
+      // Com o trk_, o SDK recebe só ele: a rotação do JWT não muda o que está gravado no SDK.
+      ...(trackingToken ? { trackingToken } : {}),
     }).catch(err => {
       console.error('[LocationTrackingProvider] Erro ao atualizar auth do SDK:', err);
     });
-  }, [sdkReady, authCredentials?.accessToken, authCredentials?.tenantId, authCredentials?.refreshToken, authCredentials?.expiration]);
+  }, [sdkReady, authCredentials?.accessToken, authCredentials?.tenantId, authCredentials?.refreshToken, authCredentials?.expiration, trackingToken]);
 
   // [4.1] Write-back do refresh nativo do SDK. Quando o SDK renova o JWT em
   // background (onAuthorization), os tokens novos voltam pra cá e gravamos no
@@ -283,6 +309,15 @@ export function LocationTrackingProvider({ children }: { children: React.ReactNo
         // `connected`). Chamar `connect()` aqui criava um SEGUNDO socket quando o
         // primeiro estava em backoff, e o órfão sobrevivia ao logout.
         reconnectWebSocket();
+        // Token de rastreamento: outro só quando faltar menos de 2 dias (ou não houver). Falha sem 404 mantém o
+        // que está em uso enquanto valer.
+        const cred = authCredentialsRef.current;
+        if (sdkReadyRef.current && cred?.tenantId) {
+          const emUso = trackingTokenRef.current;
+          void obterTokenDeRastreamento({ tenantId: cred.tenantId, driverId }, { forcar: false, emUso }).then((tk) => {
+            if (tk?.token !== trackingTokenRef.current?.token) setTrackingToken(tk);
+          });
+        }
       } else if (
         appState.current === 'active' &&
         nextAppState.match(/inactive|background/)

@@ -7,6 +7,7 @@ import { authService } from "@/domain/Auth/authService";
 import { AuthCredentials } from "@/domain/Auth/authType";
 import { decodeJWT } from "@/functions/decodeJwt";
 import { goLoginScreen } from "@/routes";
+import { revogarTokenDeRastreamento } from "@/services/location/trackingToken";
 import { UserAuth, UserCredentials } from "@/services/userAuthInfo/UserAuthInfoType";
 import { EnhancedError } from "@/utils/errors";
 
@@ -145,6 +146,9 @@ export function AuthCredentialsProvider({ children }: PropsWithChildren) {
     }, [saveUserAuth, authCredentials]);
 
     const removeCredentials = useCallback(async (): Promise<void> => {
+        // Token de rastreamento (trk_) do SDK de GPS: revoga no back com o JWT desta sessão e apaga o guardado.
+        // Melhor esforço e sem esperar a rede: o logout não depende disso.
+        void revogarTokenDeRastreamento(authCredentialsRef.current);
         // Limpar primeiro authCredentials para evitar que interceptors tentem refresh token
         setAuthCredentials(null);
         authService.removeToken();
