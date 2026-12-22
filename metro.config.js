@@ -8,6 +8,13 @@ const { transformer, resolver } = config;
 config.transformer = {
   ...transformer,
   babelTransformerPath: require.resolve('react-native-svg-transformer'),
+  // Build de release (minificado) sai sem nenhum console.*: vários logam o erro do axios inteiro,
+  // que carrega o header Authorization e o corpo da requisição (no login, a senha). Em dev e no
+  // Jest não há minificação, então os logs continuam lá.
+  minifierConfig: {
+    ...transformer.minifierConfig,
+    compress: { ...transformer.minifierConfig?.compress, drop_console: true },
+  },
 };
 config.resolver = {
   ...resolver,
