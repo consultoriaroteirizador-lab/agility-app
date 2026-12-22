@@ -1,50 +1,111 @@
-# Welcome to your Expo app 👋
+# Agility — app do motorista
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+App mobile (Android e iOS) que o motorista usa para receber e executar rotas: ofertas de rota,
+execução das paradas (coleta, entrega, retorno, insucesso), comprovantes com foto e assinatura,
+rastreamento em segundo plano, chat de suporte, carteira e abastecimento.
 
-## Get started
+Conversa com a API do `agility-services` e com o Keycloak (login).
 
-1. Install dependencies
+## Stack
 
-   ```bash
-   npm install
-   ```
+| Camada | Tecnologia |
+| --- | --- |
+| Base | Expo SDK 54, React Native 0.81, React 19, TypeScript (`strict`) |
+| Navegação | expo-router 6 (rotas por arquivo em `src/app`) |
+| Dados do servidor | TanStack Query 5, com cache persistido em SQLite para uso offline |
+| Estado local | zustand (estado de tela/UI) e Context (sessão, parada, rota) |
+| HTTP / tempo real | axios (`src/api/apiConfig.ts`) e socket.io |
+| UI | `@shopify/restyle` (tema em `src/theme`) |
+| Mapa | MapLibre (`@maplibre/maplibre-react-native`) |
+| Localização | `react-native-background-geolocation` |
+| Formulários | react-hook-form + zod |
+| Testes | Jest (`jest-expo`) |
 
-2. Start the app
+## Estrutura
 
-   ```bash
-    npx expo start
-   ```
-
-In the output, you'll find options to open the app in a
-
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
-
-You can start developing by editing the files inside the **app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
-
-## Get a fresh project
-
-When you're ready, run:
-
-```bash
-npm run reset-project
+```text
+src/
+  app/          Telas (expo-router). Cada rota guarda junto o que só ela usa:
+                _components/, _hooks/, _utils/, _context/ (pastas com "_" não viram rota).
+  domain/       Integração com a API, por módulo (domain/agility/<módulo>):
+                  <módulo>API.ts      chamadas HTTP
+                  <módulo>Service.ts  adaptação de request/response
+                  useCase/            hooks do TanStack Query que as telas consomem
+                domain/queryKeys.ts concentra as chaves de cache.
+  api/          Cliente axios, adaptador de resposta e mensagens de erro da API
+                (com redação de campos sensíveis nos logs de desenvolvimento).
+  services/     Serviços transversais:
+                  authCredentials/  sessão, token e refresh
+                  offline/, outbox/ fila de ações offline (SQLite) e cache persistido
+                  location/         rastreamento em segundo plano e geofence
+                  socket/           conexão autenticada dos sockets (chat, notificações, monitoramento)
+                  notification/     push (Expo) e central de notificações
+                  storage/          SecureStore e armazenamento local
+  components/   Componentes de UI reutilizáveis (sobre o restyle)
+  theme/        Tema (cores, espaçamentos, tipografia)
+  config/       Ambiente e URLs da API
+test/           Setup global do Jest (fuso horário fixo)
+web-smoke/      Modo navegador para conferir telas sem aparelho (ver web-smoke/README.md)
+project-docs/   Specs, planos e auditorias
+docs/           Checklists de publicação nas lojas e guias
 ```
 
-This command will move the starter code to the **app-example** directory and create a blank **app** directory where you can start developing.
+Fluxo de dados: **tela → useCase (TanStack Query) → Service → API (axios)**. As telas não chamam
+o axios direto.
 
-## Learn more
+### Offline
 
-To learn more about developing your project with Expo, look at the following resources:
+Ações de rota feitas sem rede (iniciar, check de item, finalizar parada etc.) vão para uma fila em
+SQLite por usuário (`src/services/outbox`), com as fotos copiadas para um lugar durável. A fila é
+drenada quando a rede volta; cada item leva um id que o backend usa como chave de idempotência.
+Enquanto isso, a ação é projetada no cache local (`src/services/offline/localProjection.ts`) para
+o motorista seguir no fluxo. O cache do TanStack Query é persistido em SQLite
+(`src/services/offline/queryPersister.ts`).
 
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
+## Ambientes
 
-## Join the community
+O ambiente vem de `APP_ENV`, definido por perfil no `eas.json` e lido em `src/config/environment.ts`.
+As URLs ficam em `src/config/urls.ts`.
 
-Join our community of developers creating universal apps.
+> Hoje os dois perfis (`development` e `production`) apontam para o ambiente de desenvolvimento
+> (`dev.agilitylabs.com.br`), que é o ambiente em uso. O cluster de produção ainda não roda a
+> aplicação; quando rodar, só o bloco `production` de `urls.ts` muda.
 
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+## Rodando localmente
+
+Pré-requisitos: Node 20+, Yarn 1, Android Studio (emulador ou aparelho) e/ou Xcode.
+
+O app usa módulos nativos (geolocalização em segundo plano, MapLibre, SQLite), então **não roda no
+Expo Go**: é preciso um development build.
+
+```bash
+yarn install
+yarn android        # gera e instala o development build no emulador/aparelho
+yarn start          # sobe o Metro para um development build já instalado
+yarn web:smoke      # app no navegador, contra o dev (ver web-smoke/README.md)
+```
+
+## Scripts
+
+| Script | O que faz |
+| --- | --- |
+| `yarn test` | Roda a suíte do Jest uma vez |
+| `yarn test:watch` | Jest em modo watch |
+| `yarn test:ci` | Jest como no CI (`--ci`, 2 workers) |
+| `yarn typecheck` | `tsc --noEmit` |
+| `yarn lint` | ESLint (`expo lint`) |
+| `yarn format` | Prettier |
+
+> Os tipos das rotas (`.expo/types/router.d.ts`) são gerados pelo `expo start`. Se o `typecheck`
+> acusar uma rota que existe, rode `yarn start` uma vez para regerar.
+
+## Qualidade
+
+- **CI** (`.github/workflows/ci.yml`): lint, typecheck e testes em cada PR e push na `main`.
+- **pre-commit** (husky): lint.
+- Testes ficam ao lado do código, em `__tests__/`.
+
+## Build e publicação
+
+Builds pelo EAS (`eas.json`), perfis `development`, `preview` e `production`. Checklists de
+publicação em `docs/publicacao-lojas-checklist-*.md`.
