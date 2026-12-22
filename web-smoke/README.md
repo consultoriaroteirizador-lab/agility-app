@@ -11,7 +11,7 @@ PORT=8096 npm run web:smoke  # outra porta
 Só com `EXPO_WEB_SMOKE=1`, que o script já define, acontecem três coisas:
 
 - **Módulos nativos viram substitutos** (`web-smoke/stubs/`), só na plataforma web:
-  - os mapas (`react-native-maps`, `expo-maps`, `@maplibre/maplibre-react-native`) renderizam nada;
+  - o mapa (`@maplibre/maplibre-react-native`) renderiza nada;
   - a geolocalização em segundo plano resolve vazio;
   - o `expo-secure-store` guarda no `localStorage`, com o prefixo `web-smoke:`.
   - o `react-native-view-shot` desenha com o `html2canvas` direto da ref (o do pacote chama `findNodeHandle`, que não existe na web), e o carimbo da foto do comprovante funciona.

@@ -6,8 +6,6 @@ const path = require('path');
 // Modulos nativos sem versao web: na web, o import vira o substituto de stubs/.
 const STUBS = {
   'react-native-background-geolocation': 'native-fns.js',
-  'react-native-maps': 'native-components.js',
-  'expo-maps': 'native-components.js',
   '@maplibre/maplibre-react-native': 'native-components.js',
   'expo-secure-store': 'secure-store.js',
   'react-native-view-shot': 'view-shot.js',
