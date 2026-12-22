@@ -150,10 +150,15 @@ export function useLoginController() {
                 return;
             }
 
+            // A digital libera a SENHA guardada da conta: o PIN/padrão do aparelho não pode fazer o mesmo
+            // (quem conhece o desbloqueio da tela entraria como o motorista). Sem `disableDeviceFallback`,
+            // o sistema oferecia o PIN depois de algumas falhas. "Usar senha" (iOS) devolve `user_fallback`
+            // e cai no ramo de falha abaixo: o motorista segue no formulário e digita a senha.
             const result = await LocalAuthentication.authenticateAsync({
                 promptMessage: 'Autentique-se para continuar',
                 fallbackLabel: 'Usar senha',
                 cancelLabel: 'Cancelar',
+                disableDeviceFallback: true,
             });
 
             if (__DEV__) console.log('[Biometric] result:', result);
