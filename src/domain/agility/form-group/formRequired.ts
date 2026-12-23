@@ -7,11 +7,6 @@ export function isQuestionRequired(question: Pick<QuestionResponse, 'required'>)
   return question.required !== false
 }
 
-/** Rótulo da pergunta, com asterisco quando é obrigatória. */
-export function questionLabel(question: Pick<QuestionResponse, 'text' | 'required'>): string {
-  return isQuestionRequired(question) ? `${question.text} *` : question.text
-}
-
 /** Resposta não vazia, pela mesma régua do backend: texto com algo além de espaços, ou lista com um item assim. */
 function hasValue(answer: Answer): boolean {
   if (Array.isArray(answer)) return answer.some((a) => a.trim() !== '')

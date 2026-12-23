@@ -5,6 +5,7 @@ import { useRouter } from 'expo-router'
 import { erroDeRede, mensagemDaApi } from '@/api/apiErrorMessage'
 import { ActivityIndicator, Box, Button, ScreenBase, Text } from '@/components'
 import { ButtonBack } from '@/components/Button/ButtonBack'
+import { canProceedForm } from '@/domain/agility/form-group/formRequired'
 import { useFindFormGroup } from '@/domain/agility/form-group/useCase/useFindFormGroup'
 import { FormEntityType } from '@/domain/agility/form-group-answer/dto/create-form-group-answer.request'
 import { useCreateFormGroupAnswer } from '@/domain/agility/form-group-answer/useCase/useCreateFormGroupAnswer'
@@ -18,7 +19,6 @@ import { measure } from '@/theme'
 
 import { buildRoutingFormAnswers } from '../_utils/preRota'
 import { DynamicQuestionInput } from '../parada/[pid]/_components/shared/DynamicQuestionInput'
-import { canProceedForm } from '../parada/[pid]/_utils/formRequired'
 
 /**
  * Formulário pré-rota (F2 item 14): o motorista responde o grupo antes de iniciar a rota.
