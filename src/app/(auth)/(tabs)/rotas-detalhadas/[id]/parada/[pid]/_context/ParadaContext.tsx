@@ -10,7 +10,6 @@ import {
 } from 'react';
 
 import { useQueryClient } from '@tanstack/react-query';
-import * as ImagePicker from 'expo-image-picker';
 
 import { ServiceFlowTheme } from '@/components';
 import { useFindOneAddress } from '@/domain/agility/address/useCase';
@@ -36,12 +35,8 @@ import { resolveCompanyRules } from '../_utils/companyRules';
 import { linesStateOf, runLineCheck, type LineCheckData, type LinesState } from '../_utils/lineCheckState';
 
 import { fetchComCache } from './fetchComCache';
-import type {
-  ChecklistState,
-  FormState,
-  ParadaContextValue,
-  RecipientData,
-} from './paradaContext.types';
+import type { FormState, ParadaContextValue } from './paradaContext.types';
+import { useParadaEvidencia } from './useParadaEvidencia';
 import { useParadaRascunho } from './useParadaRascunho';
 import { useParadaRascunhoAutoSave } from './useParadaRascunhoAutoSave';
 import { useParadaTransfer } from './useParadaTransfer';
@@ -51,19 +46,6 @@ import { useParadaUploadIncremental } from './useParadaUploadIncremental';
 export type { ChecklistState, FormState, PickupEvidence, RecipientData, RecipientType } from './paradaContext.types';
 
 const ParadaContext = createContext<ParadaContextValue | null>(null);
-
-const RECIPIENT_INITIAL: RecipientData = {
-  tipo: null,
-  nome: '',
-  tipoDocumento: 'RG',
-  numeroDocumento: '',
-};
-
-const CHECKLIST_INITIAL: ChecklistState = {
-  documento: false,
-  foto: false,
-  signature: false,
-};
 
 interface ParadaProviderProps {
   children: ReactNode;
@@ -183,16 +165,6 @@ export function ParadaProvider({ children, serviceId, rotaId }: ParadaProviderPr
     }
   }, []);
 
-  // Dados do recipient
-  const [recipient, setRecipient] = useState<RecipientData>(RECIPIENT_INITIAL);
-
-  // Mídia
-  const [photos, setPhotos] = useState<ImagePicker.ImagePickerAsset[]>([]);
-  const [signature, setSignatureState] = useState<string | null>(null);
-
-  // Estados de modais de mídia
-  const [showSignature, setShowSignature] = useState(false);
-
   // Linhas da parada e a conferência delas
   const [linesState, setLinesState] = useState<LinesState>({
     lines: [],
@@ -205,12 +177,6 @@ export function ParadaProvider({ children, serviceId, rotaId }: ParadaProviderPr
 
   // Check completed flag (itens de retorno/devolução — direction=PICKUP)
   const [returnCheckCompleted, setReturnCheckCompleted] = useState(false);
-
-  // Checklist
-  const [checklist, setChecklist] = useState<ChecklistState>(CHECKLIST_INITIAL);
-
-  // Observação
-  const [observation, setObservation] = useState('');
 
   // Modais e estados de UI
   const [showNavigation, setShowNavigation] = useState(false);
@@ -248,14 +214,6 @@ export function ParadaProvider({ children, serviceId, rotaId }: ParadaProviderPr
   // `isParadaAtendida`, acima, exposta separadamente.
   const isServiceStarted = isServiceStartedRaw;
 
-  // Função de checklist (declarada antes de ser usada)
-  const updateChecklist = useCallback(
-    (key: keyof ChecklistState, value: boolean) => {
-      setChecklist((prev) => ({ ...prev, [key]: value }));
-    },
-    []
-  );
-
   // Efeito para ajustar etapa baseado no status do serviço.
   // `arrived` é derivado — nada de setArrived aqui.
   useEffect(() => {
@@ -281,56 +239,14 @@ export function ParadaProvider({ children, serviceId, rotaId }: ParadaProviderPr
     }
   }, [linhasDoServico]);
 
-  // Efeito para preencher nome automaticamente quando selecionar "cliente"
-  //
-  // Depende de convencao: `tipo` e o `code` da opcao escolhida em minusculo, e
-  // este autofill so dispara quando esse code e literalmente 'cliente' (ou seja,
-  // a opcao configurada com `code: 'CLIENTE'` — o default de fabrica em
-  // recipientRelations.ts). Se uma empresa cadastrar a opcao de cliente com outro
-  // code (ex.: 'CONTRATANTE'), o autofill simplesmente nao dispara — o motorista
-  // digita o nome na mao, sem perda de dado (mesmo caso documentado no `getLabel`
-  // de SharedEtapaRecebedor.tsx). Nao inventar um mecanismo novo aqui: e um efeito
-  // cosmetico, nao um gate.
-  useEffect(() => {
-    // Reidratacao acabou de gravar `tipo` + `nome` JUNTOS, no mesmo `setRecipient`
-    // (ver `skipNextRecipientAutofillRef`, declarado com `hydratedRef`). Sem este
-    // guard, este efeito le a mudanca de `tipo` (null -> o que veio do draft) como
-    // se fosse uma troca de tipo em uso e zera o `nome` que acabou de ser
-    // restaurado — perda silenciosa, um crash logo depois some com o nome de
-    // novo. So pula UMA vez (consome a flag); depois disso o autofill volta ao
-    // normal para trocas de tipo de verdade.
-    if (skipNextRecipientAutofillRef.current) {
-      skipNextRecipientAutofillRef.current = false;
-      return;
-    }
-    if (recipient.tipo === 'cliente' && service) {
-      const nomeCliente = service.fantasyName || service.responsible;
-      if (nomeCliente) {
-        setRecipient((prev) => ({ ...prev, nome: nomeCliente }));
-      }
-    } else if (recipient.tipo !== 'cliente' && recipient.tipo !== null) {
-      setRecipient((prev) => ({ ...prev, nome: '' }));
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [recipient.tipo, service]);
-
-  // Otimizado: useEffect consolidado para atualizar todo o checklist de uma vez
-  // Reduz de 3 useEffects separados para 1 único, diminuindo re-renders
-  useEffect(() => {
-    const docOk =
-      recipient?.nome?.trim()?.length > 0 &&
-      recipient?.tipoDocumento?.trim()?.length > 0 &&
-      recipient?.numeroDocumento?.trim()?.length > 0;
-
-    // Usando setChecklist diretamente para evitar dependência de updateChecklist
-    // e atualizar todos os valores de uma vez
-    setChecklist((prev) => ({
-      ...prev,
-      documento: docOk,
-      foto: photos && photos.length > 0,
-      signature: !!signature,
-    }));
-  }, [recipient?.nome, recipient?.tipoDocumento, recipient?.numeroDocumento, photos?.length, signature]);
+  const {
+    recipient, setRecipient, updateRecipient, resetRecipient,
+    photos, setPhotos, signature, setSignatureState, setSignature, addFoto, removeFoto,
+    showSignature, setShowSignature,
+    checklist, setChecklist, updateChecklist,
+    observation, setObservation,
+    skipNextRecipientAutofillRef, limparEvidencia, resetEvidencia,
+  } = useParadaEvidencia({ service });
 
   // Funções de navegação de etapa
   const goToNextStep = useCallback(() => {
@@ -339,28 +255,6 @@ export function ParadaProvider({ children, serviceId, rotaId }: ParadaProviderPr
 
   const goToPreviousStep = useCallback(() => {
     setEtapa((prev) => Math.max(prev - 1, 1));
-  }, []);
-
-  // Funções de recipient
-  const updateRecipient = useCallback((data: Partial<RecipientData>) => {
-    setRecipient((prev) => ({ ...prev, ...data }));
-  }, []);
-
-  const resetRecipient = useCallback(() => {
-    setRecipient(RECIPIENT_INITIAL);
-  }, []);
-
-  // Funções de mídia
-  const addFoto = useCallback((foto: ImagePicker.ImagePickerAsset) => {
-    setPhotos((prev) => [...prev, foto]);
-  }, []);
-
-  const removeFoto = useCallback((index: number) => {
-    setPhotos((prev) => prev.filter((_, i) => i !== index));
-  }, []);
-
-  const setSignature = useCallback((data: string | null) => {
-    setSignatureState(data);
   }, []);
 
   // Linhas: busca e conferência
@@ -478,14 +372,6 @@ export function ParadaProvider({ children, serviceId, rotaId }: ParadaProviderPr
   // flag do backend; como fallback, inferimos da presença de linhas direction=PICKUP.
   const hasReturn = !!(service?.hasReturn || hasPickupLines(service));
 
-  // Provisório até a evidência virar hook: os mesmos campos que `commitPickupLeg` zerava.
-  const limparEvidencia = useCallback(() => {
-    setRecipient(RECIPIENT_INITIAL);
-    setPhotos([]);
-    setSignatureState(null);
-    setObservation('');
-    setChecklist(CHECKLIST_INITIAL);
-  }, []);
   const {
     transferLeg, setTransferLeg, pickupDone, setPickupDone, pickupEvidence, setPickupEvidence,
     commitPickupLeg, resetTransfer,
@@ -583,14 +469,6 @@ export function ParadaProvider({ children, serviceId, rotaId }: ParadaProviderPr
     }
   }, [service?.formGroupIds]);
 
-  // Marca que o PRÓXIMO disparo do efeito de autofill de nome (abaixo) veio da
-  // reidratação do draft, não de uma escolha do motorista — a reidratação seta
-  // `tipo` e `nome` NO MESMO `setRecipient`, e sem este guard o efeito lê o
-  // `tipo` recém-restaurado como se fosse uma troca de tipo em uso e zera o
-  // `nome` que acabou de vir do draft. Setado logo antes do `setRecipient` da
-  // hidratação, consumido (e resetado) na primeira execução do efeito depois.
-  const skipNextRecipientAutofillRef = useRef(false);
-
   // Status terminal => não persistir nem hidratar nada (e limpar resíduo local).
   const isTerminalStatus =
     service?.status === ServiceStatus.COMPLETED ||
@@ -649,15 +527,9 @@ export function ParadaProvider({ children, serviceId, rotaId }: ParadaProviderPr
   const resetState = useCallback(() => {
     setEtapa(1);
     setDelivered(false);
-    setRecipient(RECIPIENT_INITIAL);
-    setPhotos([]);
-    setSignatureState(null);
-    setChecklist(CHECKLIST_INITIAL);
-    setObservation('');
     setShowNavigation(false);
     setShowSuccess(false);
     setFinalizing(false);
-    setShowSignature(false);
     setUploadProgress(new Map());
     setCheckCompleted(false);
     setReturnCheckCompleted(false);
@@ -683,12 +555,13 @@ export function ParadaProvider({ children, serviceId, rotaId }: ParadaProviderPr
       loading: false,
     });
     resetTransfer();
+    resetEvidencia();
     // Limpa o draft local e o do backend (best-effort).
     if (serviceId) {
       void clearParadaDraft(serviceId);
       void serviceService.clearDraft(serviceId).catch(() => {});
     }
-  }, [serviceId, resetTransfer]);
+  }, [serviceId, resetTransfer, resetEvidencia]);
 
   // Reset payment state quando o serviceId mudar — evita carregar valores da parada anterior
   useEffect(() => {
