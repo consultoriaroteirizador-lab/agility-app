@@ -101,21 +101,6 @@ export {
 } from './devolucaoPendente'
 
 // ============================================
-// AGRUPAMENTO DE PARADAS (Camada 2)
-// ============================================
-
-export {
-    type MapPointKeyInput,
-    type StopKeyInput,
-    contarChavesRepetidas,
-    findGrupoDoServico,
-    groupContiguousBy,
-    groupContiguousStops,
-    mapPointStopKeyOf,
-    stopKeyOf,
-} from './stopGrouping'
-
-// ============================================
 // EXIBIÇÃO DA PARADA (selo de notas / progresso)
 // ============================================
 

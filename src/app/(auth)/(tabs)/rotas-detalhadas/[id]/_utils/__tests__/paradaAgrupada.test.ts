@@ -1,12 +1,12 @@
 import type { RouteNonDeliveredItemResponse } from '@/domain/agility/routing/dto'
+import type { Parada } from '@/domain/agility/routing/parada.types'
+import { findGrupoDoServico, groupContiguousStops } from '@/domain/agility/routing/stopGrouping'
 import type { ServiceResponse } from '@/domain/agility/service/dto'
 import { ServiceType } from '@/domain/agility/service/dto/types'
 
-import type { Parada } from '../../_types/rota.types'
 import { collectLiveServiceIds, countParadasByStatus, findOutrasParadas, findParadasConcluidasInsucesso, getParadasOrdenadas, hasMultipleParadasEmAndamento, mapServicesToParadas, resolvePedidosDaParada, withLedgerNonDelivered } from '../routeCalculations'
 import { buildInsucessoList, countLedgerOnly } from '../routeNonDelivered'
 import { mapGrupoToParada, pathForServiceType, rotaDaNotaDe } from '../statusMappers'
-import { findGrupoDoServico, groupContiguousStops } from '../stopGrouping'
 
 function parada(over: Partial<Parada> & { serviceId: string }): Parada {
     return {

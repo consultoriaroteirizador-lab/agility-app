@@ -11,12 +11,13 @@ import { useEffect, useMemo } from 'react'
 
 import { useIsRestoring, useQueryClient } from '@tanstack/react-query'
 
+import type { Parada, RotaStatus } from '@/domain/agility/routing/parada.types'
 import { useFindOneRouting, usePendingReturns, useRouteNonDelivered } from '@/domain/agility/routing/useCase'
 import { useFindServicesByRoutingId } from '@/domain/agility/service/useCase'
 import { prefetchRouteForOffline } from '@/services/offline/prefetchRouteForOffline'
 import { useOutboxOwner } from '@/services/outbox'
 
-import type { Parada, Rota, RotaStatus } from '../_types/rota.types'
+import type { Rota } from '../_types/rota.types'
 import {
     buildDevolucaoList,
     buildInsucessoList,

@@ -1,9 +1,9 @@
 import { useMemo } from 'react';
 
+import { findGrupoDoServico, groupContiguousStops } from '@/domain/agility/routing/stopGrouping';
 import { ServiceStatus } from '@/domain/agility/service/dto/types';
 
 import { getParadasOrdenadas } from '../../../_utils/routeCalculations';
-import { findGrupoDoServico, groupContiguousStops } from '../../../_utils/stopGrouping';
 import { StopStatus } from '../_types/stop.types';
 
 interface Service {

@@ -2,10 +2,10 @@ import { useState } from 'react';
 
 import { ActivityIndicator, Box, Text, TouchableOpacityBox } from '@/components';
 import { Icon } from '@/components/Icon/Icon';
+import type { Parada, ParadaStatus } from '@/domain/agility/routing/parada.types';
 import { useGetServiceLines } from '@/domain/agility/service/useCase/useGetServiceLines';
 import { measure } from '@/theme';
 
-import type { Parada, ParadaStatus } from '../_types/rota.types';
 import { PARADA_STATUS_CHIP } from '../_utils/statusMappers';
 
 /** Outcome de conferência de um pedido do lote (marcado pelo motorista na Tela 2). */

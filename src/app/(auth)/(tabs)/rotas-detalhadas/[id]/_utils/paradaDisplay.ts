@@ -12,10 +12,9 @@
  * @module rotas-detalhadas/utils/paradaDisplay
  */
 
+import type { ParadaStatus } from '@/domain/agility/routing/parada.types'
 import type { ServiceResponse } from '@/domain/agility/service/dto'
 import { ServiceStatus, ServiceType } from '@/domain/agility/service/dto/types'
-
-import type { ParadaStatus } from '../_types/rota.types'
 
 import type { ParadaCountResult } from './routeCalculations'
 

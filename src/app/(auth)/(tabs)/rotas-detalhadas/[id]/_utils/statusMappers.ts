@@ -8,20 +8,13 @@
  */
 
 import { formatAddress } from '@/domain/agility/address/dto'
+import type { Parada, ParadaStatus, RotaStatus, ServiceTypeLabelMap } from '@/domain/agility/routing/parada.types'
+import { stopKeyOf } from '@/domain/agility/routing/stopGrouping'
 import type { ServiceResponse } from '@/domain/agility/service/dto'
 import { ServiceType } from '@/domain/agility/service/dto/types'
 import { hasPickupLines } from '@/domain/agility/service/serviceLines'
 import { formatHHmm } from '@/functions'
 import type { StatusColorConfig } from '@/theme'
-
-import type {
-    Parada,
-    ParadaStatus,
-    RotaStatus,
-    ServiceTypeLabelMap,
-} from '../_types/rota.types'
-
-import { stopKeyOf } from './stopGrouping'
 
 // ============================================
 // CONSTANTES DE MAPEAMENTO

@@ -1,6 +1,6 @@
 import type { RouteNonDeliveredItemResponse } from '@/domain/agility/routing/dto'
+import type { Parada } from '@/domain/agility/routing/parada.types'
 
-import type { Parada } from '../../_types/rota.types'
 import { calculateProgress, countParadasByStatus, withLedgerNonDelivered } from '../routeCalculations'
 import { buildInsucessoList, countLedgerOnly, outcomeLabel } from '../routeNonDelivered'
 

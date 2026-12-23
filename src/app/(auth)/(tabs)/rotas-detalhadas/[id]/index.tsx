@@ -20,6 +20,7 @@ import {
 } from '@/components'
 import { ButtonBack } from '@/components/Button/ButtonBack'
 import Modal from '@/components/Modal/Modal'
+import type { Parada, RotaTabType } from '@/domain/agility/routing/parada.types'
 import { measure } from '@/theme'
 
 import {
@@ -35,7 +36,6 @@ import {
 import { MapaParadasModal } from './_components/MapaParadasModal'
 import { TransferLegExecution } from './_components/TransferLegExecution'
 import { RotaProvider, useRota } from './_context/RotaContext'
-import type { RotaTabType, Parada } from './_types/rota.types'
 import { textoConcluirRota, type InsucessoRow } from './_utils'
 
 /** Rota com parada de retorno: a mercadoria a devolver volta nela, não na base. */

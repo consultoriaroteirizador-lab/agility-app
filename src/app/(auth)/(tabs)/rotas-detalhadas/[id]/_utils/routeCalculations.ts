@@ -7,16 +7,11 @@
  * @module rotas-detalhadas/utils/routeCalculations
  */
 
+import type { Parada, ParadaStatus, RotaTabType } from '@/domain/agility/routing/parada.types'
+import { contarChavesRepetidas, findGrupoDoServico, groupContiguousStops } from '@/domain/agility/routing/stopGrouping'
 import type { ServiceResponse } from '@/domain/agility/service/dto'
 
-import type {
-    Parada,
-    ParadaStatus,
-    RotaTabType,
-} from '../_types/rota.types'
-
 import { isParadaConcluida, mapGrupoToParada } from './statusMappers'
-import { contarChavesRepetidas, findGrupoDoServico, groupContiguousStops } from './stopGrouping'
 
 // ============================================
 // TIPOS

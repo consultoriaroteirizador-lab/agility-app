@@ -19,7 +19,7 @@
  * anônimo virava `solo:<id>`) é regressão: o app via 3 paradas onde o backend
  * via 1, porque cada lado agrupava por um critério diferente na mesma rota.
  *
- * @module rotas-detalhadas/utils/stopGrouping
+ * @module domain/agility/routing/stopGrouping
  */
 
 import { ServiceType } from '@/domain/agility/service/dto/types'

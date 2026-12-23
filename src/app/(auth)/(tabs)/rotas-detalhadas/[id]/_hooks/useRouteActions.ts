@@ -11,13 +11,13 @@ import { useCallback, useRef, useState } from 'react'
 import { Linking, Platform } from 'react-native'
 
 import { erroDeRede, mensagemDaApi } from '@/api/apiErrorMessage'
+import type { Parada } from '@/domain/agility/routing/parada.types'
 import { useCompleteRouting, useStartRouting } from '@/domain/agility/routing/useCase'
 import { vaiParaAFila } from '@/services/offline/runOrQueue'
 import { useQueueRouteAction } from '@/services/offline/useQueueRouteAction'
 import { useToastService } from '@/services/Toast/useToast'
 import type { Id } from '@/types/base'
 
-import type { Parada } from '../_types/rota.types'
 import { isPreRouteFormRequiredError } from '../_utils/preRota'
 
 // ============================================
