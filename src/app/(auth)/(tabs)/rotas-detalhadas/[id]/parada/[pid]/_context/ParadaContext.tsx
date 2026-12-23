@@ -36,9 +36,15 @@ import { resolveCompanyRules } from '../_utils/companyRules';
 import { linesStateOf, runLineCheck, type LineCheckData, type LinesState } from '../_utils/lineCheckState';
 
 import { fetchComCache } from './fetchComCache';
-import type { ChecklistState, FormState, ParadaContextValue, PickupEvidence, RecipientData } from './paradaContext.types';
+import type {
+  ChecklistState,
+  FormState,
+  ParadaContextValue,
+  RecipientData,
+} from './paradaContext.types';
 import { useParadaRascunho } from './useParadaRascunho';
 import { useParadaRascunhoAutoSave } from './useParadaRascunhoAutoSave';
+import { useParadaTransfer } from './useParadaTransfer';
 import { useParadaUploadIncremental } from './useParadaUploadIncremental';
 
 // Os tipos moram em `paradaContext.types.ts`; as telas continuam importando daqui.
@@ -72,13 +78,6 @@ export function ParadaProvider({ children, serviceId, rotaId }: ParadaProviderPr
 
   // TRANSFER: serviço ponto-a-ponto (origem A → destino B). O wizard tem 2 pernas.
   const isTransfer = service?.serviceType === ServiceType.TRANSFER;
-  // Perna atual do TRANSFER: 'pickup' (coleta na origem) → 'delivery' (entrega no destino).
-  const [transferLeg, setTransferLeg] = useState<'pickup' | 'delivery'>('pickup');
-  // Coleta na origem concluída (evidência capturada). Persistido no draft.
-  const [pickupDone, setPickupDone] = useState(false);
-  // Snapshot da evidência da coleta na origem (perna 1) — guardado ao avançar para a
-  // entrega, pois recipient/photos/signature são reaproveitados na perna 2.
-  const [pickupEvidence, setPickupEvidence] = useState<PickupEvidence | null>(null);
 
   // Fallback de endereço (quando backend não retorna embedded)
   const embeddedAddress = service?.address ?? null;
@@ -86,11 +85,6 @@ export function ParadaProvider({ children, serviceId, rotaId }: ParadaProviderPr
   const { address: fetchedAddress } = useFindOneAddress(
     shouldFetchAddress ? service?.addressId || null : null
   );
-  // Endereço efetivo é leg-aware no TRANSFER: origem na perna de coleta, destino na
-  // perna de entrega. Nos demais tipos, é o endereço único do serviço.
-  const effectiveAddress = isTransfer
-    ? ((transferLeg === 'pickup' ? service?.pickupAddress : service?.deliveryAddress) ?? null)
-    : (embeddedAddress ?? fetchedAddress ?? null);
 
   // ── Gating de início de parada (regras configuráveis por empresa) ─────────
   // Backend é a fonte de verdade; aqui apenas desabilitamos os botões e
@@ -484,53 +478,33 @@ export function ParadaProvider({ children, serviceId, rotaId }: ParadaProviderPr
   // flag do backend; como fallback, inferimos da presença de linhas direction=PICKUP.
   const hasReturn = !!(service?.hasReturn || hasPickupLines(service));
 
-  // TRANSFER: conclui a perna de COLETA na origem. Faz snapshot da evidência atual
-  // (recebedor/assinatura/fotos/obs) em `pickupEvidence`, reseta os campos de evidência
-  // para a perna de ENTREGA e avança o wizard para o destino.
-  const commitPickupLeg = useCallback(() => {
-    const photoUrls = (photos as { uri: string; __s3Url?: string }[])
-      .map((p) => p.__s3Url ?? (p.uri.startsWith('http') ? p.uri : undefined))
-      .filter((u): u is string => !!u);
-    // Sem rede a foto fica no aparelho: guarda a URI para a conclusão enfileirada não a perder.
-    const localPhotoUris = (photos as { uri: string; __s3Url?: string; __localUri?: string }[])
-      .filter((p) => !p.__s3Url && !p.uri.startsWith('http'))
-      .map((p) => p.__localUri ?? p.uri);
-    const sigUrl = signature ?? undefined;
-
-    setPickupEvidence({
-      receivedBy: recipient.nome || undefined,
-      receivedByDocumentType: recipient.numeroDocumento?.trim() ? recipient.tipoDocumento : undefined,
-      receivedByDocument: recipient.numeroDocumento?.trim() || undefined,
-      receivedByRelationCode: recipient.relationCode,
-      receivedByRelationLabel: recipient.relationLabel,
-      signatureUrl: sigUrl,
-      photoUrls,
-      ...(localPhotoUris.length > 0 ? { localPhotoUris } : {}),
-      notes: observation || undefined,
-    });
-
-    // Reset da evidência para a perna de entrega (destino B).
+  // Provisório até a evidência virar hook: os mesmos campos que `commitPickupLeg` zerava.
+  const limparEvidencia = useCallback(() => {
     setRecipient(RECIPIENT_INITIAL);
     setPhotos([]);
     setSignatureState(null);
     setObservation('');
     setChecklist(CHECKLIST_INITIAL);
-    setCheckCompleted(false);
-    setDelivered(false);
-
-    setPickupDone(true);
-    setTransferLeg('delivery');
-    setEtapa(1);
-  }, [
+  }, []);
+  const {
+    transferLeg, setTransferLeg, pickupDone, setPickupDone, pickupEvidence, setPickupEvidence,
+    commitPickupLeg, resetTransfer,
+  } = useParadaTransfer({
+    recipient,
     photos,
     signature,
-    recipient.nome,
-    recipient.tipoDocumento,
-    recipient.numeroDocumento,
-    recipient.relationCode,
-    recipient.relationLabel,
     observation,
-  ]);
+    limparEvidencia,
+    setCheckCompleted,
+    setDelivered,
+    setEtapa,
+  });
+
+  // Endereço efetivo é leg-aware no TRANSFER: origem na perna de coleta, destino na
+  // perna de entrega. Nos demais tipos, é o endereço único do serviço.
+  const effectiveAddress = isTransfer
+    ? ((transferLeg === 'pickup' ? service?.pickupAddress : service?.deliveryAddress) ?? null)
+    : (embeddedAddress ?? fetchedAddress ?? null);
 
   // Formulário dinâmico - se o service tem formGroups
   const hasFormGroups = !!(service?.formGroupIds && service.formGroupIds.length > 0);
@@ -687,9 +661,6 @@ export function ParadaProvider({ children, serviceId, rotaId }: ParadaProviderPr
     setUploadProgress(new Map());
     setCheckCompleted(false);
     setReturnCheckCompleted(false);
-    setTransferLeg('pickup');
-    setPickupDone(false);
-    setPickupEvidence(null);
     setLinesState({
       lines: [],
       loading: false,
@@ -711,12 +682,13 @@ export function ParadaProvider({ children, serviceId, rotaId }: ParadaProviderPr
       formCompleted: false,
       loading: false,
     });
+    resetTransfer();
     // Limpa o draft local e o do backend (best-effort).
     if (serviceId) {
       void clearParadaDraft(serviceId);
       void serviceService.clearDraft(serviceId).catch(() => {});
     }
-  }, [serviceId]);
+  }, [serviceId, resetTransfer]);
 
   // Reset payment state quando o serviceId mudar — evita carregar valores da parada anterior
   useEffect(() => {
