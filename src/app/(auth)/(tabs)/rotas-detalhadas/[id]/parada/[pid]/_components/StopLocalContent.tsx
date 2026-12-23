@@ -2,10 +2,11 @@ import type { ReactNode } from 'react';
 import { Linking } from 'react-native';
 
 import { Box, LocalIcon, Text, TouchableOpacityBox } from '@/components';
-import { formatAddress } from '@/domain/agility/address/dto/response/address.response';
 import type { ServiceResponse } from '@/domain/agility/service/dto';
 import { ServiceType } from '@/domain/agility/service/dto/types';
 import { measure } from '@/theme';
+
+import { enderecoOuNull } from '../_utils/stopDisplay';
 
 import { TentativasAnteriores } from './shared/TentativasAnteriores';
 
@@ -87,7 +88,7 @@ export function StopLocalContent({ service, customerName, serviceTypeLabel, onOp
             <Box flex={1}>
               <Text preset="text12" color="gray600">Origem (coleta)</Text>
               <Text preset="text14" fontWeightPreset="semibold" color="colorTextPrimary">
-                {formatAddress(service.pickupAddress) ?? 'Origem não informada'}
+                {enderecoOuNull(service.pickupAddress) ?? 'Origem não informada'}
               </Text>
             </Box>
           </Box>
@@ -97,7 +98,7 @@ export function StopLocalContent({ service, customerName, serviceTypeLabel, onOp
             <Box flex={1}>
               <Text preset="text12" color="gray600">Destino (entrega)</Text>
               <Text preset="text14" fontWeightPreset="semibold" color="colorTextPrimary">
-                {formatAddress(service.deliveryAddress) ?? 'Destino não informado'}
+                {enderecoOuNull(service.deliveryAddress) ?? 'Destino não informado'}
               </Text>
             </Box>
           </Box>
