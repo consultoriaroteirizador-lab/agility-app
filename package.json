@@ -29,6 +29,9 @@
       "<rootDir>/test/assert-timezone.ts",
       "<rootDir>/test/setup-native-mocks.ts"
     ],
+    "moduleNameMapper": {
+      "^@test/(.*)$": "<rootDir>/test/$1"
+    },
     "testTimeout": 15000
   },
   "dependencies": {
