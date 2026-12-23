@@ -1,11 +1,9 @@
 import {
   createContext,
   useContext,
-  useState,
   useCallback,
   useMemo,
   ReactNode,
-  useEffect,
 } from 'react';
 
 import { useQueryClient } from '@tanstack/react-query';
@@ -27,6 +25,7 @@ import { resolveCompanyRules } from '../_utils/companyRules';
 import type { ParadaContextValue } from './paradaContext.types';
 import { useParadaCobranca, useZerarCobrancaAoTrocarDeParada } from './useParadaCobranca';
 import { useParadaEvidencia } from './useParadaEvidencia';
+import { useParadaFluxo } from './useParadaFluxo';
 import { useParadaFormulario } from './useParadaFormulario';
 import { useParadaLinhas } from './useParadaLinhas';
 import { useParadaRascunho } from './useParadaRascunho';
@@ -134,28 +133,19 @@ export function ParadaProvider({ children, serviceId, rotaId }: ParadaProviderPr
 
   const queueRouteAction = useQueueRouteAction();
 
-  // Estado da etapa
-  const [etapa, setEtapa] = useState(1);
-  const [delivered, setDelivered] = useState(false);
-
   // `arrived` é derivado do status do backend — nunca fonte de verdade local.
   // O botão "Estou aqui" chama /services/:id/start-attendance, que move o serviço
   // para IN_ATTENDANCE; o refetch propaga aqui e `arrived` vira true. O fluxo de
   // etapas (confirmação, recebedor, finalização) só abre quando EM ATENDIMENTO —
   // IN_PROGRESS é apenas "a caminho" e não deve abrir o fluxo.
   const isServiceStartedRaw = !!(service && (service.status === ServiceStatus.IN_ATTENDANCE || service.isInAttendance === true));
-  const arrived = isServiceStartedRaw;
-  const setArrived = useCallback((_value: boolean) => {
-    if (__DEV__) {
-      console.warn('[ParadaContext] setArrived is a no-op — derive from service.startDate / status instead.');
-    }
-  }, []);
-
-  // Modais e estados de UI
-  const [showNavigation, setShowNavigation] = useState(false);
-  const [showSuccess, setShowSuccess] = useState(false);
-  const [finalizing, setFinalizing] = useState(false);
-  const [uploadProgress, setUploadProgress] = useState<Map<number, { loaded: number; total: number; percentage: number }>>(new Map());
+  const {
+    etapa, setEtapa, goToNextStep, goToPreviousStep,
+    arrived, setArrived, delivered, setDelivered,
+    showNavigation, setShowNavigation, showSuccess, setShowSuccess,
+    finalizing, setFinalizing, uploadProgress, setUploadProgress,
+    resetFluxo,
+  } = useParadaFluxo({ isTransfer, isServiceStartedRaw });
 
   const {
     showPaymentModal, setShowPaymentModal, paymentAmount, setPaymentAmount, paymentMethod, setPaymentMethod,
@@ -172,17 +162,6 @@ export function ParadaProvider({ children, serviceId, rotaId }: ParadaProviderPr
   // `isParadaAtendida`, acima, exposta separadamente.
   const isServiceStarted = isServiceStartedRaw;
 
-  // Efeito para ajustar etapa baseado no status do serviço.
-  // `arrived` é derivado — nada de setArrived aqui.
-  useEffect(() => {
-    // TRANSFER controla a navegação por perna manualmente (a chegada na origem/destino
-    // é um passo de UI, não derivado do status) — não auto-avança.
-    if (!isTransfer && isServiceStarted && etapa === 1) {
-      setEtapa(2);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isServiceStarted]);
-
   const {
     linesState, fetchLines, checkLine,
     checkCompleted, setCheckCompleted, completeCheck,
@@ -198,15 +177,6 @@ export function ParadaProvider({ children, serviceId, rotaId }: ParadaProviderPr
     observation, setObservation,
     skipNextRecipientAutofillRef, limparEvidencia, resetEvidencia,
   } = useParadaEvidencia({ service });
-
-  // Funções de navegação de etapa
-  const goToNextStep = useCallback(() => {
-    setEtapa((prev) => Math.min(prev + 1, 5));
-  }, []);
-
-  const goToPreviousStep = useCallback(() => {
-    setEtapa((prev) => Math.max(prev - 1, 1));
-  }, []);
 
   // `hasReturn`: esta parada tem coleta/devolução no mesmo stop. Fonte de verdade é a
   // flag do backend; como fallback, inferimos da presença de linhas direction=PICKUP.
@@ -294,23 +264,18 @@ export function ParadaProvider({ children, serviceId, rotaId }: ParadaProviderPr
 
   // Função de reset
   const resetState = useCallback(() => {
-    setEtapa(1);
-    setDelivered(false);
-    setShowNavigation(false);
-    setShowSuccess(false);
-    setFinalizing(false);
-    setUploadProgress(new Map());
     resetTransfer();
     resetEvidencia();
     resetLinhas();
     resetFormulario();
     zerarCobrancaECodigos();
+    resetFluxo();
     // Limpa o draft local e o do backend (best-effort).
     if (serviceId) {
       void clearParadaDraft(serviceId);
       void serviceService.clearDraft(serviceId).catch(() => {});
     }
-  }, [serviceId, resetTransfer, resetEvidencia, resetLinhas, resetFormulario, zerarCobrancaECodigos]);
+  }, [serviceId, resetTransfer, resetEvidencia, resetLinhas, resetFormulario, zerarCobrancaECodigos, resetFluxo]);
 
   // Reset da cobrança e dos códigos quando o serviceId muda: continua sendo o último efeito do provider.
   useZerarCobrancaAoTrocarDeParada(serviceId, zerarCobrancaECodigos);
