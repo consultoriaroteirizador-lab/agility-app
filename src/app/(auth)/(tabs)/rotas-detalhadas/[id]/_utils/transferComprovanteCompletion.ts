@@ -27,8 +27,7 @@
  * teve, travando a empresa com config padrao (tudo REQUIRED) neste handoff.
  */
 import { CompletionRequirements, FlowCompletionRequirements, requirementsForServiceType } from '@/domain/agility/company/completionRequirements'
-
-import { CompletionValidation, validateCompletion } from '../parada/[pid]/_utils/completionValidation'
+import { CompletionValidation, validateCompletion } from '@/domain/agility/service/completionValidation'
 
 export interface TransferComprovanteState {
     recipientName: string

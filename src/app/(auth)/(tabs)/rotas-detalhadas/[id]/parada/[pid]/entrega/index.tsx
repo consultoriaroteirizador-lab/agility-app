@@ -4,6 +4,8 @@ import { useLocalSearchParams } from 'expo-router';
 
 import { Box, ActivityIndicator, Text } from '@/components';
 import { requirementsForServiceType } from '@/domain/agility/company/completionRequirements';
+import { resolveCompletionStep } from '@/domain/agility/service/completionStep';
+import { entregaReadyAfterChecks } from '@/domain/agility/service/readyAfterChecks';
 import { splitByDirection } from '@/domain/agility/service/serviceLines';
 import { measure } from '@/theme';
 
@@ -18,8 +20,6 @@ import { SharedEtapaFormulario } from '../_components/shared/SharedEtapaFormular
 import { SharedEtapaRecebedor } from '../_components/shared/SharedEtapaRecebedor';
 import { ParadaProvider, useParada } from '../_context/ParadaContext';
 import { useDestinoAposNota } from '../_hooks/useDestinoAposNota';
-import { resolveCompletionStep } from '../_utils/completionStep';
-import { entregaReadyAfterChecks } from '../_utils/readyAfterChecks';
 
 /**
  * Orchestrator da entrega - gerencia qual etapa exibir

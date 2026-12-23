@@ -13,7 +13,7 @@
  * motorista já carregou no ponto de carga), e contá-lo liberaria o retorno com
  * entrega ainda no caminhão.
  *
- * @module rotas-detalhadas/parada/utils/returnGate
+ * @module domain/agility/routing/returnGate
  */
 
 /** Papel do trecho na malha; null/undefined em rota comum. */

@@ -4,6 +4,8 @@ import { useLocalSearchParams } from 'expo-router';
 
 import { Box, ActivityIndicator, Text } from '@/components';
 import { requirementsForServiceType } from '@/domain/agility/company/completionRequirements';
+import { resolveCompletionStep } from '@/domain/agility/service/completionStep';
+import { coletaReadyAfterChecks } from '@/domain/agility/service/readyAfterChecks';
 import { measure } from '@/theme';
 
 import { ColetaEtapaCheckItens, ColetaEtapaConfirmacao, ColetaEtapaInicial } from '../_components/coleta';
@@ -14,8 +16,6 @@ import { SharedEtapaFormulario } from '../_components/shared/SharedEtapaFormular
 import { SharedEtapaRecebedor } from '../_components/shared/SharedEtapaRecebedor';
 import { ParadaProvider, useParada } from '../_context/ParadaContext';
 import { useDestinoAposNota } from '../_hooks/useDestinoAposNota';
-import { resolveCompletionStep } from '../_utils/completionStep';
-import { coletaReadyAfterChecks } from '../_utils/readyAfterChecks';
 
 /**
  * Orchestrator da coleta - gerencia qual etapa exibir

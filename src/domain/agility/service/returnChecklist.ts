@@ -15,7 +15,7 @@
  * verdadeiro (`!(quantity > 0)`). `material` NÃO pode ser vazio — o DTO do
  * backend o valida com `@IsNotEmpty()`.
  *
- * @module rotas-detalhadas/parada/utils/returnChecklist
+ * @module domain/agility/service/returnChecklist
  */
 
 import type { PendingReturnResponse, ReturnManifestItem } from '@/domain/agility/routing/routingAPI'

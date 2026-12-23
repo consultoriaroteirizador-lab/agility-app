@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 
 import { useFindOneAddress } from '@/domain/agility/address/useCase';
+import { resolveCompanyRules } from '@/domain/agility/company/companyRules';
 import { useGetMe } from '@/domain/agility/driver/useCase';
 import { resolvePedidosDaParada } from '@/domain/agility/routing/routeCalculations';
 import { ServiceStatus, ServiceType } from '@/domain/agility/service/dto/types';
@@ -9,7 +10,6 @@ import { useFindOneService, useFindServicesByRoutingId } from '@/domain/agility/
 
 import { resolveParadaAtendidaElegivel } from '../../../_utils';
 import { useStopStatus } from '../_hooks/useStopStatus';
-import { resolveCompanyRules } from '../_utils/companyRules';
 
 /**
  * O que o ParadaProvider lê do serviço e da rota, sem estado próprio: o serviço, o endereço, as regras da empresa,

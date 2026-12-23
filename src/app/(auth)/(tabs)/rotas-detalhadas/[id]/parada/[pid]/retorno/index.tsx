@@ -11,7 +11,9 @@ import { ButtonBack } from '@/components/Button/ButtonBack';
 import { Icon } from '@/components/Icon/Icon';
 import { MultiPhotoPicker } from '@/components/MultiPhotoPicker';
 import { useFindAllDistributionCenters } from '@/domain/agility/distribution-center/useCase';
+import { othersConcluidos } from '@/domain/agility/routing/returnGate';
 import { useCompleteRouting, useFindOneRouting, useGetRoutingMapData, usePendingReturns, useReturnManifest } from '@/domain/agility/routing/useCase';
+import { montarReturnChecklist } from '@/domain/agility/service/returnChecklist';
 import { uploadMultipleServicePhotos } from '@/domain/agility/service/serviceUploadUtils';
 import { useCompleteServiceWithDetails, useFindOneService } from '@/domain/agility/service/useCase';
 import { useRouteDirections } from '@/domain/ors/useRouteDirections';
@@ -27,8 +29,6 @@ import { useIsFieldServiceRoute } from '../../../../../_rotas/hooks';
 import { splitRouteAtLastStop } from '../_components/shared/geo';
 import { Map, MapPoint } from '../_components/shared/Map';
 import { useStopActions, useUserLocation } from '../_hooks';
-import { montarReturnChecklist } from '../_utils/returnChecklist';
-import { othersConcluidos } from '../_utils/returnGate';
 import { returnReasonLabel } from '../_utils/returnReason';
 
 /**

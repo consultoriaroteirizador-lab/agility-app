@@ -1,7 +1,7 @@
 import { requirementsForServiceType } from '@/domain/agility/company/completionRequirements'
+import { resolveCompletionStep } from '@/domain/agility/service/completionStep'
 
 import { resolveCompanyRules } from '../companyRules'
-import { resolveCompletionStep } from '../completionStep'
 
 describe('resolveCompanyRules', () => {
     it('respeita o desligamento EXPLÍCITO vindo do backend', () => {

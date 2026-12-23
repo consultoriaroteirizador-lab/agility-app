@@ -10,6 +10,7 @@ import { ButtonBack } from '@/components/Button/ButtonBack';
 import Modal from '@/components/Modal/Modal';
 import { formatAddress } from '@/domain/agility/address/dto/response/address.response';
 import { useFindOneAddress } from '@/domain/agility/address/useCase';
+import { resolveCompanyRules } from '@/domain/agility/company/companyRules';
 import { useGetMe } from '@/domain/agility/driver/useCase';
 import { mapGrupoToParada } from '@/domain/agility/routing/paradaStatus';
 import { resolvePedidosDaParada } from '@/domain/agility/routing/routeCalculations';
@@ -44,7 +45,6 @@ import { TentativasAnteriores } from './_components/shared/TentativasAnteriores'
 import { useStopActions, useStopStatus, useUserLocation } from './_hooks';
 import { useConcluirRotaPelaParada } from './_hooks/useConcluirRotaPelaParada';
 import { TabType } from './_types/stop.types';
-import { resolveCompanyRules } from './_utils/companyRules';
 import { isValidCoordinate } from './_utils/mapUtils';
 
 /**
