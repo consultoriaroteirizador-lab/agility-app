@@ -119,7 +119,7 @@ function TransferOrchestrator() {
     // de recebedor sem alguem assumir o lugar dela deixa o motorista preso.
     // `sharedType` sai daqui, junto com `readyAfterChecks`, para nao poder se
     // desalinhar de `isPickup` sem que o teste de `transferReadyAfterChecks`
-    // denuncie (ver `_utils/readyAfterChecks.ts`).
+    // denuncie (ver `@/domain/agility/service/readyAfterChecks.ts`).
     const { readyAfterChecks, sharedType } = transferReadyAfterChecks({ isPickup, delivered, needsCheck });
 
     const step = resolveCompletionStep({
