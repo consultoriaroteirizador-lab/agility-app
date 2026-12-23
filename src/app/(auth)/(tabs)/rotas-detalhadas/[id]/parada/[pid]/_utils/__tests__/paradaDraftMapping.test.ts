@@ -97,6 +97,23 @@ describe('draftHasAnyValue — gate do autosave', () => {
         expect(draftHasAnyValue(draft)).toBe(false);
     });
 
+    // O recebedor inicial de verdade (`useParadaEvidencia`) ja vem com `tipoDocumento: 'RG'`: o padrao
+    // sozinho nao e conteudo, senao o autosave grava rascunho vazio a cada mudanca depois da hidratacao.
+    it('recebedor inicial com o RG padrao nao conta como conteudo', () => {
+        const draft = recipientToDraft({ tipo: null, nome: '', tipoDocumento: 'RG', numeroDocumento: '' });
+        expect(draftHasAnyValue(draft)).toBe(false);
+    });
+
+    it('tipoDocumento trocado pelo motorista (CPF) conta como conteudo', () => {
+        const draft = recipientToDraft({ tipo: null, nome: '', tipoDocumento: 'CPF', numeroDocumento: '' });
+        expect(draftHasAnyValue(draft)).toBe(true);
+    });
+
+    it('RG padrao junto com outro campo preenchido conta como conteudo', () => {
+        const draft = recipientToDraft({ tipo: null, nome: '', tipoDocumento: 'RG', numeroDocumento: '123' });
+        expect(draftHasAnyValue(draft)).toBe(true);
+    });
+
     it('so nome preenchido (comportamento antigo) continua contando como conteudo', () => {
         const draft = recipientToDraft({ tipo: null, nome: 'Ana', tipoDocumento: '', numeroDocumento: '' });
         expect(draftHasAnyValue(draft)).toBe(true);

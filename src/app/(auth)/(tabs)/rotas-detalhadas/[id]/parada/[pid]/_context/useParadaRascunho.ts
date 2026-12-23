@@ -22,8 +22,6 @@ interface UseParadaRascunhoParams {
   isServiceStartedRaw: boolean;
   isTransfer: boolean;
   isTerminalStatus: boolean;
-  /** Ref do `useParadaLinhas`: zerada junto com a da hidratação quando o serviceId muda. */
-  linesFetchedRef: MutableRefObject<string | null>;
   /** Ref do `useParadaEvidencia`: a hidratação a liga para o autofill do nome não apagar o nome restaurado. */
   skipNextRecipientAutofillRef: MutableRefObject<boolean>;
   setRecipient: Setter<RecipientData>;
@@ -62,7 +60,6 @@ export function useParadaRascunho({
   isServiceStartedRaw,
   isTransfer,
   isTerminalStatus,
-  linesFetchedRef,
   skipNextRecipientAutofillRef,
   setRecipient,
   setObservation,
@@ -98,8 +95,7 @@ export function useParadaRascunho({
   // Reset do flag de hidratação quando o serviceId muda.
   useEffect(() => {
     hydratedRef.current = null;
-    linesFetchedRef.current = null;
-  }, [serviceId, linesFetchedRef]); // a ref é estável: entra só porque vem de fora deste hook
+  }, [serviceId]);
 
   // Hidratação: roda 1x por serviceId, quando o draft do backend já chegou (ou falhou).
   useEffect(() => {
