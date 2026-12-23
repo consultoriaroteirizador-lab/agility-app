@@ -4,18 +4,13 @@
  * Este arquivo contém funções puras para cálculos relacionados
  * a rotas e paradas, como progresso, contagem e filtragem.
  * 
- * @module rotas-detalhadas/utils/routeCalculations
+ * @module domain/agility/routing/routeCalculations
  */
 
 import type { ServiceResponse } from '@/domain/agility/service/dto'
 
-import type {
-    Parada,
-    ParadaStatus,
-    RotaTabType,
-} from '../_types/rota.types'
-
-import { isParadaConcluida, mapGrupoToParada } from './statusMappers'
+import type { Parada, ParadaStatus, RotaTabType } from './parada.types'
+import { isParadaConcluida, mapGrupoToParada } from './paradaStatus'
 import { contarChavesRepetidas, findGrupoDoServico, groupContiguousStops } from './stopGrouping'
 
 // ============================================

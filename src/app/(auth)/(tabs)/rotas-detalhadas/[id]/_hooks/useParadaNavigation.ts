@@ -11,7 +11,7 @@ import { useCallback } from 'react'
 
 import { useRouter } from 'expo-router'
 
-import type { Parada } from '../_types/rota.types'
+import type { Parada } from '@/domain/agility/routing/parada.types'
 
 // ============================================
 // TIPOS

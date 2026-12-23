@@ -5,6 +5,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { erroDeRede, mensagemDaApi } from '@/api/apiErrorMessage';
 import { requirementsForServiceType, ServiceFlowType } from '@/domain/agility/company/completionRequirements';
 import { offlineCodeBlock, resolveCodeRequirement } from '@/domain/agility/service/codeGate';
+import { chaveDaFoto, isBase64, montarPayloadDeConclusao, separarFotosParaFila } from '@/domain/agility/service/completionPayload';
 import type { ServiceCompletionDetailsRequest } from '@/domain/agility/service/dto/request/service-completion-details.request';
 import { base64ToTempFile, uploadServicePhotoUris } from '@/domain/agility/service/serviceUploadUtils';
 import { useCompleteServiceWithDetails } from '@/domain/agility/service/useCase';
@@ -14,18 +15,11 @@ import type { RouteActionFileField } from '@/services/offline/routeActions';
 import { AINDA_ENVIANDO, esperarFilaDaRota, semInternet, vaiParaAFila } from '@/services/offline/runOrQueue';
 import { useQueueRouteAction } from '@/services/offline/useQueueRouteAction';
 import { useToastService } from '@/services/Toast/useToast';
-import { parseBRLToCents } from '@/utils/parseCurrency';
 
 import { useParada } from '../_context/ParadaContext';
 import { validateCompletion } from '../_utils/completionValidation';
 
 import { useServiceUpload, type PhotoAsset } from './useServiceUpload';
-
-const isBase64 = (value: string | null | undefined): value is string => !!value && value.startsWith('data:');
-
-/** A chave da foto que já subiu; `undefined` para a que ainda está só no aparelho. */
-const chaveDaFoto = (p: PhotoAsset): string | undefined =>
-    p.__s3Url ?? (p.uri.startsWith('http://') || p.uri.startsWith('https://') ? p.uri : undefined);
 
 /**
  * Hook para gerenciar a finalização do serviço
@@ -269,100 +263,26 @@ export function useServiceCompletion(serviceType: ServiceFlowType) {
                 return;
             }
 
-            // Preparar payload com tipo correto
-            const payload: ServiceCompletionDetailsRequest = {};
-
-            if (observation?.trim()) {
-                payload.notes = observation.trim();
-            }
-
-            if (signatureUrl) {
-                payload.customerSignature = signatureUrl;
-            }
-
-            if (recipient?.nome?.trim()) {
-                payload.receivedBy = recipient.nome.trim();
-            }
-
-            if (recipient?.numeroDocumento?.trim()) {
-                payload.receivedByDocumentType = recipient.tipoDocumento;
-                payload.receivedByDocument = recipient.numeroDocumento.trim();
-            }
-
-            // Gateia nos DOIS campos: `draftToRecipient` le JSON que outro cliente/versao
-            // pode ter escrito com `relationCode` sem `relationLabel` (ex.: draft antigo,
-            // JSON.stringify derruba `undefined` no meio do caminho). Code sem rotulo e
-            // dado incompleto — melhor nao gravar a relacao do que gravar um code que o
-            // comprovante nao consegue imprimir.
-            if (recipient?.relationCode && recipient?.relationLabel) {
-                payload.receivedByRelationCode = recipient.relationCode;
-                // O rotulo vai congelado: a empresa pode renomear a opcao depois, e o
-                // comprovante ja emitido nao pode mudar por causa disso.
-                payload.receivedByRelationLabel = recipient.relationLabel;
-            }
-
-            if (photoUrls.length > 0) {
-                payload.photoProof = photoUrls.length === 1 ? photoUrls[0] : photoUrls.join(',');
-            }
-
-            // Adicionar valor de pagamento se o serviço requer cobrança.
-            // Input visual é uma máscara em centavos (digitar 12345 → "R$ 123,45"),
-            // então parseBRLToCents extrai os dígitos diretamente sem ambiguidade.
-            if (service?.requiresPayment && paymentAmount) {
-                const cents = parseBRLToCents(paymentAmount);
-                if (cents !== null && cents > 0) {
-                    payload.receivedValue = cents;
-                }
-            }
-
-            // Adicionar método de pagamento se selecionado
-            if (service?.requiresPayment && paymentMethod) {
-                payload.paymentMethod = paymentMethod;
-            }
-
             // Captura a referência de GPS de onde o serviço foi finalizado (best-effort).
             const finishCoords = await getCurrentCoords();
-            if (finishCoords) {
-                payload.latitude = finishCoords.latitude;
-                payload.longitude = finishCoords.longitude;
-                payload.accuracy = finishCoords.accuracy;
-            }
 
-            // Código de confirmação de entrega (T3): envia o código informado OU,
-            // quando o código foi dispensado (bypass), o motivo escolhido.
-            if (deliveryCode?.trim()) {
-                payload.deliveryCode = deliveryCode.trim();
-            } else if (bypassReasonCode?.trim()) {
-                payload.reasonCode = bypassReasonCode.trim();
-                if (bypassReasonText?.trim()) {
-                    payload.reasonText = bypassReasonText.trim();
-                }
-            }
-
-            // TRANSFER: anexa a evidência da COLETA na origem (perna 1), capturada antes.
-            if (pickupEvidence) {
-                const fotosDaColeta = [...pickupEvidence.photoUrls, ...chavesLocaisDaColeta];
-                payload.pickupCompletion = {
-                    customerSignature: pickupEvidence.signatureUrl,
-                    receivedBy: pickupEvidence.receivedBy,
-                    photoProof: fotosDaColeta.length > 0
-                        ? fotosDaColeta.join(',')
-                        : undefined,
-                    notes: pickupEvidence.notes,
-                };
-
-                if (pickupEvidence.receivedByDocument) {
-                    payload.pickupCompletion.receivedByDocumentType = pickupEvidence.receivedByDocumentType;
-                    payload.pickupCompletion.receivedByDocument = pickupEvidence.receivedByDocument;
-                }
-
-                // Mesmo gate code+label do bloco principal, acima.
-                if (pickupEvidence.receivedByRelationCode && pickupEvidence.receivedByRelationLabel) {
-                    payload.pickupCompletion.receivedByRelationCode = pickupEvidence.receivedByRelationCode;
-                    // Mesmo congelamento do rotulo, aplicado a perna de coleta.
-                    payload.pickupCompletion.receivedByRelationLabel = pickupEvidence.receivedByRelationLabel;
-                }
-            }
+            // O corpo da conclusão é regra pura, no domínio (`completionPayload`). O GPS agora é lido antes de montar
+            // (antes era lido no meio da montagem): montar não tem efeito colateral, então nada muda.
+            const payload = montarPayloadDeConclusao({
+                observation,
+                signatureUrl,
+                recipient,
+                photoUrls,
+                requiresPayment: service?.requiresPayment,
+                paymentAmount,
+                paymentMethod,
+                coords: finishCoords,
+                deliveryCode,
+                bypassReasonCode,
+                bypassReasonText,
+                pickupEvidence,
+                chavesLocaisDaColeta,
+            });
 
             console.log('[useServiceCompletion] Payload a ser enviado:', JSON.stringify(payload, null, 2));
 
@@ -381,9 +301,7 @@ export function useServiceCompletion(serviceType: ServiceFlowType) {
                 const queued: ServiceCompletionDetailsRequest = { ...payload };
                 const localFiles: { field: RouteActionFileField; uris: string[] }[] = [];
 
-                const assets = photos as PhotoAsset[];
-                const keys = assets.map(chaveDaFoto).filter((k): k is string => !!k);
-                const locais = assets.filter((p) => !chaveDaFoto(p)).map((p) => p.__localUri ?? p.uri);
+                const { chaves: keys, locais } = separarFotosParaFila(photos as PhotoAsset[]);
                 if (keys.length > 0) queued.photoProof = keys.join(',');
                 else delete queued.photoProof;
                 if (locais.length > 0) localFiles.push({ field: 'photoProof', uris: locais });

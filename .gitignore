@@ -71,3 +71,8 @@ replay_pid*
 .kilo/
 .impeccable/
 .superpowers/
+
+# Config do Firebase: fora do git. O build do EAS recebe pela variável de arquivo
+# GOOGLE_SERVICES_JSON (ver app.config.ts). O plist do iOS não é usado pelo app.
+google-services.json
+GoogleService-Info.plist

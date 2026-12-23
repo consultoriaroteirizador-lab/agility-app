@@ -11,8 +11,7 @@ import type {
     RouteNonDeliveredItemResponse,
     RouteNonDeliveredOutcome,
 } from '@/domain/agility/routing/dto'
-
-import type { Parada } from '../_types/rota.types'
+import type { Parada } from '@/domain/agility/routing/parada.types'
 
 import { resolveNotasBadge } from './paradaDisplay'
 

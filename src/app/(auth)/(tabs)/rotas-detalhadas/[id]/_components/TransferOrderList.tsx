@@ -1,6 +1,5 @@
 import { Box, Text } from '@/components';
-
-import type { Parada, ParadaStatus } from '../_types/rota.types';
+import type { Parada, ParadaStatus } from '@/domain/agility/routing/parada.types';
 
 import { TransferOrderCard, type TransferOrderOutcome } from './TransferOrderCard';
 

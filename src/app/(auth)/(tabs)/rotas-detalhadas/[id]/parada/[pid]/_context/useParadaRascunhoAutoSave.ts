@@ -1,0 +1,166 @@
+import { useEffect, useRef, type MutableRefObject } from 'react';
+
+import type * as ImagePicker from 'expo-image-picker';
+
+import type { ServiceDraftData } from '@/domain/agility/service/dto';
+import type { PaymentMethodType } from '@/domain/agility/service/dto/types';
+import type { useSaveServiceDraft } from '@/domain/agility/service/useCase';
+import { saveParadaDraft, type ParadaDraft } from '@/services/storage/paradaDraftStorage';
+import { parseBRLToCents } from '@/utils/parseCurrency';
+
+import { draftHasAnyValue, pickupEvidenceToDraft, recipientToDraft } from '../_utils/paradaDraftMapping';
+
+import type { ChecklistState, FormState, PickupEvidence, RecipientData } from './paradaContext.types';
+
+interface UseParadaRascunhoAutoSaveParams {
+  serviceId: string;
+  /** Devolvida por `useParadaRascunho`: o auto-save só começa depois da hidratação do serviceId atual. */
+  hydratedRef: MutableRefObject<string | null>;
+  saveBackendDraft: ReturnType<typeof useSaveServiceDraft>['saveDraft'];
+  isTerminalStatus: boolean;
+  finalizing: boolean;
+  recipient: RecipientData;
+  observation: string;
+  photos: ImagePicker.ImagePickerAsset[];
+  signature: string | null;
+  paymentAmount: string;
+  paymentMethod: PaymentMethodType | null;
+  etapa: number;
+  checklist: ChecklistState;
+  formAnswersMap: FormState['formAnswersMap'];
+  isTransfer: boolean;
+  transferLeg: 'pickup' | 'delivery';
+  pickupDone: boolean;
+  pickupEvidence: PickupEvidence | null;
+}
+
+/**
+ * Auto-save do rascunho: local na hora, backend com debounce. Separado de `useParadaRascunho` porque, entre a
+ * hidratação e este efeito, rodam os de upload incremental (ordem dos efeitos do provider). `'use no memo'`: ver
+ * `useParadaServico`.
+ */
+export function useParadaRascunhoAutoSave({
+  serviceId,
+  hydratedRef,
+  saveBackendDraft,
+  isTerminalStatus,
+  finalizing,
+  recipient,
+  observation,
+  photos,
+  signature,
+  paymentAmount,
+  paymentMethod,
+  etapa,
+  checklist,
+  formAnswersMap,
+  isTransfer,
+  transferLeg,
+  pickupDone,
+  pickupEvidence,
+}: UseParadaRascunhoAutoSaveParams) {
+  'use no memo';
+  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const SAVE_DEBOUNCE_MS = 800;
+
+  // Auto-save com debounce. Só roda depois da hidratação estar completa para o
+  // serviceId atual. Persiste local imediatamente; backend com debounce de 800ms.
+  // `finalizing` corta TUDO — durante o handleFinalizar o status do service vai virar
+  // COMPLETED e qualquer save em andamento causaria erro/no-op. Cleanup limpa o timer.
+  useEffect(() => {
+    if (!serviceId) return;
+    if (hydratedRef.current !== serviceId) return;
+    if (isTerminalStatus) return;
+    if (finalizing) return;
+
+    const photoUrls = (photos as { uri: string; __s3Url?: string }[])
+      .map(p => p.__s3Url ?? (p.uri.startsWith('http') ? p.uri : undefined))
+      .filter((u): u is string => !!u);
+
+    const sigUrl = signature && signature.startsWith('http') ? signature : undefined;
+    const cents = paymentAmount ? parseBRLToCents(paymentAmount) : null;
+
+    // Deriva de `recipientToDraft` em vez de repetir campo a campo (`!!recipient.nome`
+    // sozinho já perdeu `relationCode`/`relationLabel` uma vez): quando `recipientType`
+    // é a ÚNICA coisa que a empresa pede (ex.: "Ninguém acompanhou", tudo o mais HIDDEN),
+    // o motorista só preenche a relação — sem isto, `hasContent` fica falso e o draft
+    // nunca é gravado, perdendo a única evidência que existe se o app morrer aqui.
+    const recipientDraft = recipientToDraft(recipient);
+    const hasRecipientContent = draftHasAnyValue(recipientDraft);
+
+    const hasContent =
+      hasRecipientContent ||
+      !!observation ||
+      photoUrls.length > 0 ||
+      !!sigUrl ||
+      (cents !== null && cents > 0) ||
+      !!paymentMethod ||
+      Object.keys(formAnswersMap).length > 0 ||
+      // TRANSFER: a perna/coleta concluída é conteúdo relevante (mesmo sem recebedor),
+      // para retomar a perna de entrega após crash.
+      (isTransfer && (pickupDone || transferLeg === 'delivery'));
+
+    if (!hasContent) return;
+
+    const draft: ServiceDraftData = {
+      recipient: recipientDraft,
+      observation: observation || undefined,
+      photoUrls: photoUrls.length > 0 ? photoUrls : undefined,
+      signatureUrl: sigUrl,
+      paymentAmountCents: cents !== null && cents > 0 ? cents : undefined,
+      paymentMethod: paymentMethod ?? undefined,
+      etapa,
+      checklist,
+      formAnswers:
+        Object.keys(formAnswersMap).length > 0 ? formAnswersMap : undefined,
+      // TRANSFER: estado do wizard de 2 pernas + snapshot da evidência da origem.
+      ...(isTransfer
+        ? {
+            transferLeg,
+            pickupDone,
+            pickupEvidence: pickupEvidence ? pickupEvidenceToDraft(pickupEvidence) : undefined,
+          }
+        : {}),
+    };
+
+    // Local: gravação síncrona-rápida (cache para hidratar sem flicker / offline).
+    const localDraft: ParadaDraft = { ...draft, localUpdatedAt: Date.now() };
+    void saveParadaDraft(serviceId, localDraft);
+
+    // Backend: debounced fire-and-forget. Falhas só são logadas (vide useSaveServiceDraft).
+    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = setTimeout(() => {
+      saveBackendDraft({
+        id: serviceId,
+        draft: { ...draft, clientDraftUpdatedAt: new Date().toISOString() },
+      });
+    }, SAVE_DEBOUNCE_MS);
+
+    return () => {
+      if (saveTimerRef.current) {
+        clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+      }
+    };
+  }, [
+    serviceId,
+    isTerminalStatus,
+    finalizing,
+    recipient,
+    observation,
+    photos,
+    signature,
+    paymentAmount,
+    paymentMethod,
+    etapa,
+    checklist,
+    formAnswersMap,
+    saveBackendDraft,
+    isTransfer,
+    transferLeg,
+    pickupDone,
+    pickupEvidence,
+    // Estável (ref): entra só porque vem de fora deste hook.
+    hydratedRef,
+  ]);
+}

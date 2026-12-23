@@ -8,74 +8,25 @@
  */
 
 // ============================================
-// STATUS MAPPERS
+// STATUS MAPPERS (só o que é de tela)
 // ============================================
+//
+// As regras de parada e de rota (status, mapeamento pedido -> parada, contagem,
+// progresso, filtros) moram em `@/domain/agility/routing/` (`paradaStatus`,
+// `routeCalculations`, `stopGrouping`, `parada.types`).
 
 export {
     // Constantes
     PARADA_STATUS_COLORS,
     PARADA_STATUS_LABELS,
-    SERVICE_TYPE_LABELS,
 
-    // Funções de mapeamento
-    getServiceTypeLabel,
-    getParadaStatus,
-    getParadaStatusGrupo,
+    // Funções de exibição e navegação
     getParadaStatusLabel,
     getParadaStatusColor,
-    getRotaStatus,
-    mapGrupoToParada,
-    mapServiceToParada,
     pathForServiceType,
     rotaDaNotaDe,
     type StopServiceRoutePath,
-
-    // Funções de verificação
-    isParadaAtiva,
-    isParadaConcluida,
 } from './statusMappers'
-
-// ============================================
-// ROUTE CALCULATIONS
-// ============================================
-
-export {
-    // Tipos
-    type ParadaCountResult,
-    
-    // Funções de ordenação
-    getParadasOrdenadas,
-
-    // Funções de mapeamento
-    mapServicesToParadas,
-    resolvePedidosDaParada,
-
-    // Funções de cálculo de progresso
-    calculateProgress,
-    calculateProgressFromParadas,
-    
-    // Funções de contagem
-    collectLiveServiceIds,
-    countParadasByStatus,
-    withLedgerNonDelivered,
-
-    // Funções de filtragem
-    filterParadasByStatus,
-    filterParadasByStatuses,
-    filterParadasByTab,
-    
-    // Funções de busca
-    findOutrasParadas,
-    findParadasConcluidas,
-    findParadasConcluidasInsucesso,
-    findParadasConcluidasSucesso,
-    findProximaParada,
-    
-    // Funções de validação
-    hasMultipleParadasEmAndamento,
-    isNenhumAndamento,
-    isRotaConcluida,
-} from './routeCalculations'
 
 // ============================================
 // NÃO-ENTREGUES (LEDGER)
@@ -99,21 +50,6 @@ export {
     devolucaoInstrucao,
     textoConcluirRota,
 } from './devolucaoPendente'
-
-// ============================================
-// AGRUPAMENTO DE PARADAS (Camada 2)
-// ============================================
-
-export {
-    type MapPointKeyInput,
-    type StopKeyInput,
-    contarChavesRepetidas,
-    findGrupoDoServico,
-    groupContiguousBy,
-    groupContiguousStops,
-    mapPointStopKeyOf,
-    stopKeyOf,
-} from './stopGrouping'
 
 // ============================================
 // EXIBIÇÃO DA PARADA (selo de notas / progresso)

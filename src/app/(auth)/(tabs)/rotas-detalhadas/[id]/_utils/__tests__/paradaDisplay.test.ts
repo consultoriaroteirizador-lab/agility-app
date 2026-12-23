@@ -7,10 +7,11 @@
  * teste de componente. Um refactor de `isGrupoMisto` ou da condição
  * `notasTotal > total` regredia em silêncio. Aqui a derivação é pura e coberta.
  */
+import type { ParadaStatus } from '@/domain/agility/routing/parada.types'
+import type { ParadaCountResult } from '@/domain/agility/routing/routeCalculations'
 import type { ServiceResponse } from '@/domain/agility/service/dto'
 import { ServiceStatus, ServiceType } from '@/domain/agility/service/dto/types'
 
-import type { ParadaStatus } from '../../_types/rota.types'
 import {
     formatResumoDaNota,
     resolveNotaFiscalLabel,
@@ -21,7 +22,6 @@ import {
     resolveTemEtapaPropriaAntesDoAtendimento,
     temOutraNotaPorTrabalhar,
 } from '../paradaDisplay'
-import type { ParadaCountResult } from '../routeCalculations'
 
 function nota(over: Partial<ServiceResponse> & { id: string }): ServiceResponse {
     return { isCompleted: false, ...over } as unknown as ServiceResponse

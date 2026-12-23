@@ -3,12 +3,12 @@
  */
 
 import { Box, Text, TouchableOpacityBox } from '@/components'
+import type { Parada, ParadaStatus } from '@/domain/agility/routing/parada.types';
 import { appDayKey, formatDDMM, formatHHmm } from '@/functions/dateFunctions'
 import { useNow } from '@/hooks'
 import { measure, ThemeColors } from '@/theme';
 
 import { useRota } from '../_context/RotaContext'
-import type { Parada, ParadaStatus } from '../_types/rota.types'
 import { resolveNotasBadge } from '../_utils/paradaDisplay'
 import { PARADA_STATUS_CHIP } from '../_utils/statusMappers'
 
