@@ -7,6 +7,7 @@ import Modal from '@/components/Modal/Modal';
 import { SignatureCanvas } from '@/components/SignatureCanvas';
 import { requirementsForServiceType } from '@/domain/agility/company/completionRequirements';
 import { CODE_INVALID_OFFLINE, codeLooksValid, resolveCodeRequirement } from '@/domain/agility/service/codeGate';
+import { resolvePreviousStep } from '@/domain/agility/service/completionStep';
 import { PaymentMethodType } from '@/domain/agility/service/dto/types';
 import { useCashReturnDueDays } from '@/domain/agility/wallet/useCase/useWithdrawalAllowance';
 import { useIsOnline } from '@/services/network/useIsOnline';
@@ -17,7 +18,6 @@ import { parseBRLToCents } from '@/utils/parseCurrency';
 import { useParada } from '../../_context/ParadaContext';
 import { useServiceCompletion } from '../../_hooks/useServiceCompletion';
 import { cashDebtWarningText, showsCashDebtWarning } from '../../_utils/cashDebtWarning';
-import { resolvePreviousStep } from '../../_utils/completionStep';
 
 interface SharedEtapaFinalizacaoProps {
   serviceType: 'entrega' | 'coleta' | 'servico';

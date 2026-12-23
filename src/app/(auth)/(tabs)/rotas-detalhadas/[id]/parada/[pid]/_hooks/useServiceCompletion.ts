@@ -6,6 +6,7 @@ import { erroDeRede, mensagemDaApi } from '@/api/apiErrorMessage';
 import { requirementsForServiceType, ServiceFlowType } from '@/domain/agility/company/completionRequirements';
 import { offlineCodeBlock, resolveCodeRequirement } from '@/domain/agility/service/codeGate';
 import { chaveDaFoto, isBase64, montarPayloadDeConclusao, separarFotosParaFila } from '@/domain/agility/service/completionPayload';
+import { validateCompletion } from '@/domain/agility/service/completionValidation';
 import type { ServiceCompletionDetailsRequest } from '@/domain/agility/service/dto/request/service-completion-details.request';
 import { base64ToTempFile, uploadServicePhotoUris } from '@/domain/agility/service/serviceUploadUtils';
 import { useCompleteServiceWithDetails } from '@/domain/agility/service/useCase';
@@ -17,7 +18,6 @@ import { useQueueRouteAction } from '@/services/offline/useQueueRouteAction';
 import { useToastService } from '@/services/Toast/useToast';
 
 import { useParada } from '../_context/ParadaContext';
-import { validateCompletion } from '../_utils/completionValidation';
 
 import { useServiceUpload, type PhotoAsset } from './useServiceUpload';
 

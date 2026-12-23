@@ -2,11 +2,11 @@ import React, { useCallback, useMemo, useState } from 'react'
 
 import { Box, Button, ScreenBase, Text } from '@/components'
 import { ButtonBack } from '@/components/Button/ButtonBack'
+import { canProceedForm } from '@/domain/agility/form-group/formRequired'
 import { useToastService } from '@/services/Toast/useToast'
 import { measure } from '@/theme'
 
 import { useParada } from '../../_context/ParadaContext'
-import { canProceedForm } from '../../_utils/formRequired'
 
 import { DynamicQuestionInput } from './DynamicQuestionInput'
 

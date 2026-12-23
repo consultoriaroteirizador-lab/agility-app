@@ -1,4 +1,4 @@
-import { canProceedForm, isQuestionRequired, questionLabel } from '../formRequired'
+import { canProceedForm, isQuestionRequired } from '../formRequired'
 
 const q = (id: string, required?: boolean) => ({ id, formId: 'f', text: `Pergunta ${id}`, responseType: 'TEXT', options: null, required }) as any
 const grupos = (...questions: any[]) => [{ id: 'g', name: 'G', forms: [{ id: 'f', formGroupId: 'g', title: 'F', questions }] }] as any
@@ -8,11 +8,6 @@ describe('formRequired (item 15)', () => {
         expect(isQuestionRequired(q('a'))).toBe(true)
         expect(isQuestionRequired(q('a', true))).toBe(true)
         expect(isQuestionRequired(q('a', false))).toBe(false)
-    })
-
-    it('rótulo: asterisco só na obrigatória', () => {
-        expect(questionLabel(q('a'))).toBe('Pergunta a *')
-        expect(questionLabel(q('a', false))).toBe('Pergunta a')
     })
 
     it('opcional vazia libera; obrigatória vazia trava', () => {

@@ -2,13 +2,14 @@ import { useEffect, useRef, useState, type Dispatch, type MutableRefObject, type
 
 import type * as ImagePicker from 'expo-image-picker';
 
+import { formAnsweredOnServer } from '@/domain/agility/form-group-answer/formAnswered';
 import type { ServiceDraftData } from '@/domain/agility/service/dto';
 import type { PaymentMethodType } from '@/domain/agility/service/dto/types';
 import { serviceService } from '@/domain/agility/service/serviceService';
 import { useGetServiceDraft, useSaveServiceDraft, type useFindOneService } from '@/domain/agility/service/useCase';
 import { clearParadaDraft, loadParadaDraft } from '@/services/storage/paradaDraftStorage';
 
-import { deliveredFromDraftEtapa, descartarRascunhoDeOutraTentativa, etapaRestauradaDoRascunho, formAnsweredOnServer, serviceProntoParaHidratar } from '../_utils/draftResume';
+import { deliveredFromDraftEtapa, descartarRascunhoDeOutraTentativa, etapaRestauradaDoRascunho, serviceProntoParaHidratar } from '../_utils/draftResume';
 import { draftToPickupEvidence, draftToRecipient } from '../_utils/paradaDraftMapping';
 
 import type { ChecklistState, FormState, PickupEvidence, RecipientData } from './paradaContext.types';

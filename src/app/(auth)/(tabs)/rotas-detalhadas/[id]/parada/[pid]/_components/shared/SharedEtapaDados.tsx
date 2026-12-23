@@ -8,13 +8,13 @@ import { MultiPhotoPicker } from '@/components/MultiPhotoPicker';
 import { SignatureCanvas } from '@/components/SignatureCanvas';
 import { requirementsForServiceType } from '@/domain/agility/company/completionRequirements';
 import { RECIPIENT_STEP_TITLES } from '@/domain/agility/company/recipientRelations';
+import { resolvePreviousStep } from '@/domain/agility/service/completionStep';
+import { validateCompletion } from '@/domain/agility/service/completionValidation';
 import { useToastService } from '@/services/Toast/useToast';
 import { measure } from '@/theme';
 
 import { useParada } from '../../_context/ParadaContext';
 import { useStampedCapture } from '../../_hooks/useStampedCapture';
-import { resolvePreviousStep } from '../../_utils/completionStep';
-import { validateCompletion } from '../../_utils/completionValidation';
 
 interface SharedEtapaDadosProps {
   serviceType: 'entrega' | 'coleta' | 'servico';

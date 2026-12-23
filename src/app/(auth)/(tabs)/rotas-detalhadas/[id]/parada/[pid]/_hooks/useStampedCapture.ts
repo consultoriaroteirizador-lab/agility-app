@@ -4,13 +4,13 @@ import { useCallback, useMemo } from 'react';
 import type { ImagePickerAsset } from 'expo-image-picker';
 
 import { useProofStamper } from '@/components/ProofStamp/useProofStamper';
+import { resolveCompanyRules } from '@/domain/agility/company/companyRules';
 import { requirementsForServiceType, type ServiceFlowType } from '@/domain/agility/company/completionRequirements';
 import { useGetMe } from '@/domain/agility/driver/useCase';
 import type { ServiceResponse } from '@/domain/agility/service/dto';
 import { ServiceType } from '@/domain/agility/service/dto/types';
 import { buildStampLines } from '@/domain/agility/service/proofStamp';
 
-import { resolveCompanyRules } from '../_utils/companyRules';
 
 import { getStampCoords } from './getStampCoords';
 

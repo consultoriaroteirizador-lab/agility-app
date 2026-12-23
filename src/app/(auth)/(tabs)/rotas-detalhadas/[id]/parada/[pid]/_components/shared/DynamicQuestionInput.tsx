@@ -8,7 +8,7 @@ import type { QuestionResponse, QuestionType } from '@/domain/agility/form-group
 import { measure } from '@/theme'
 
 
-import { questionLabel } from '../../_utils/formRequired'
+import { questionLabel } from '../../_utils/questionLabel'
 
 import { CheckboxGroupInput } from './CheckboxGroupInput'
 import { DatePickerInput } from './DatePickerInput'

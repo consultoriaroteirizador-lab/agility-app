@@ -4,6 +4,8 @@ import { useRouter, useLocalSearchParams } from 'expo-router';
 
 import { Box, ActivityIndicator, Text } from '@/components';
 import { requirementsForServiceType } from '@/domain/agility/company/completionRequirements';
+import { resolveCompletionStep } from '@/domain/agility/service/completionStep';
+import { transferReadyAfterChecks } from '@/domain/agility/service/readyAfterChecks';
 import { measure } from '@/theme';
 
 import { EtapaCheckItens } from '../_components/entrega/EtapaCheckItens';
@@ -15,8 +17,6 @@ import { TransferEtapaConfirmacao } from '../_components/transfer/TransferEtapaC
 import { TransferEtapaFinalizarColeta } from '../_components/transfer/TransferEtapaFinalizarColeta';
 import { TransferEtapaInicial } from '../_components/transfer/TransferEtapaInicial';
 import { ParadaProvider, useParada } from '../_context/ParadaContext';
-import { resolveCompletionStep } from '../_utils/completionStep';
-import { transferReadyAfterChecks } from '../_utils/readyAfterChecks';
 
 /**
  * Orchestrator do TRANSFER — wizard de 2 pernas (coleta na origem → entrega no
@@ -119,7 +119,7 @@ function TransferOrchestrator() {
     // de recebedor sem alguem assumir o lugar dela deixa o motorista preso.
     // `sharedType` sai daqui, junto com `readyAfterChecks`, para nao poder se
     // desalinhar de `isPickup` sem que o teste de `transferReadyAfterChecks`
-    // denuncie (ver `_utils/readyAfterChecks.ts`).
+    // denuncie (ver `@/domain/agility/service/readyAfterChecks.ts`).
     const { readyAfterChecks, sharedType } = transferReadyAfterChecks({ isPickup, delivered, needsCheck });
 
     const step = resolveCompletionStep({

@@ -8,6 +8,7 @@ import { DocumentCollectionForm, type DocumentData } from '@/components/Document
 import Modal from '@/components/Modal/Modal';
 import { MultiPhotoPicker } from '@/components/MultiPhotoPicker';
 import { SignatureCanvas } from '@/components/SignatureCanvas';
+import { resolveCompanyRules } from '@/domain/agility/company/companyRules';
 import { useGetMe } from '@/domain/agility/driver/useCase';
 import type { OrderOccurrenceReasonResponse } from '@/domain/agility/order-occurrence-reason/dto';
 import { useFindOccurrenceReasons } from '@/domain/agility/order-occurrence-reason/useCase';
@@ -21,7 +22,6 @@ import { measure } from '@/theme';
 import { useRota } from '../_context/RotaContext';
 import { resolveTransferComprovanteCompletion } from '../_utils/transferComprovanteCompletion';
 import { useStampedCapture } from '../parada/[pid]/_hooks/useStampedCapture';
-import { resolveCompanyRules } from '../parada/[pid]/_utils/companyRules';
 
 import type { TransferOrderOutcome } from './TransferOrderCard';
 import { TransferOrderList } from './TransferOrderList';

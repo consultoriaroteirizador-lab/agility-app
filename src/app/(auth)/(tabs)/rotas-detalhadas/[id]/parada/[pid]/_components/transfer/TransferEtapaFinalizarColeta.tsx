@@ -5,12 +5,12 @@ import { ButtonBack } from '@/components/Button/ButtonBack';
 import Modal from '@/components/Modal/Modal';
 import { SignatureCanvas } from '@/components/SignatureCanvas';
 import { requirementsForServiceType } from '@/domain/agility/company/completionRequirements';
+import { resolvePreviousStep } from '@/domain/agility/service/completionStep';
+import { validateCompletion } from '@/domain/agility/service/completionValidation';
 import { useToastService } from '@/services/Toast/useToast';
 import { measure } from '@/theme';
 
 import { useParada } from '../../_context/ParadaContext';
-import { resolvePreviousStep } from '../../_utils/completionStep';
-import { validateCompletion } from '../../_utils/completionValidation';
 
 import { TransferStepHeader } from './TransferStepHeader';
 
