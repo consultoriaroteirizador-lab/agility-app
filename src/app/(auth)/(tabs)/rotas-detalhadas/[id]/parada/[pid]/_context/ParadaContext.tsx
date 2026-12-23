@@ -1,26 +1,11 @@
-import {
-  createContext,
-  useContext,
-  useCallback,
-  useMemo,
-  ReactNode,
-} from 'react';
+import { createContext, useCallback, useContext, type ReactNode } from 'react';
 
 import { useQueryClient } from '@tanstack/react-query';
 
 import { ServiceFlowTheme } from '@/components';
-import { useFindOneAddress } from '@/domain/agility/address/useCase';
-import { useGetMe } from '@/domain/agility/driver/useCase';
-import { ServiceStatus, ServiceType } from '@/domain/agility/service/dto/types';
-import { hasPickupLines } from '@/domain/agility/service/serviceLines';
 import { serviceService } from '@/domain/agility/service/serviceService';
-import { useFindOneService, useFindServicesByRoutingId } from '@/domain/agility/service/useCase';
 import { useQueueRouteAction } from '@/services/offline/useQueueRouteAction';
 import { clearParadaDraft } from '@/services/storage/paradaDraftStorage';
-
-import { resolveParadaAtendidaElegivel, resolvePedidosDaParada } from '../../../_utils';
-import { useStopStatus } from '../_hooks/useStopStatus';
-import { resolveCompanyRules } from '../_utils/companyRules';
 
 import type { ParadaContextValue } from './paradaContext.types';
 import { useParadaCobranca, useZerarCobrancaAoTrocarDeParada } from './useParadaCobranca';
@@ -30,6 +15,7 @@ import { useParadaFormulario } from './useParadaFormulario';
 import { useParadaLinhas } from './useParadaLinhas';
 import { useParadaRascunho } from './useParadaRascunho';
 import { useParadaRascunhoAutoSave } from './useParadaRascunhoAutoSave';
+import { useParadaServico } from './useParadaServico';
 import { useParadaTransfer } from './useParadaTransfer';
 import { useParadaUploadIncremental } from './useParadaUploadIncremental';
 
@@ -44,101 +30,41 @@ interface ParadaProviderProps {
   rotaId: string;
 }
 
+/**
+ * Estado da parada aberta, composto de hooks por assunto (`_context/useParada*`).
+ *
+ * A ORDEM DAS CHAMADAS É A ORDEM DOS EFEITOS, e é a mesma de quando tudo morava aqui:
+ *   1 auto-avanço da etapa (fluxo) · 2 linhas do serviço · 3 autofill do nome · 4 checklist derivado ·
+ *   5 busca do formulário · 6 reset das refs por serviceId · 7 hidratação do rascunho · 8 retomada pós-confirmação ·
+ *   9 upload das fotos · 10 upload da assinatura · 11 auto-save do rascunho · 12 reset da cobrança por serviceId.
+ * Efeitos do mesmo commit rodam na ordem de declaração; um reset declarado depois de quem enche uma ref já apagou o
+ * que ela tinha (memória `efeito-reset-apaga-ref-no-mesmo-commit`). Não reordene sem conferir.
+ *
+ * `'use no memo'`: antes da quebra o provider ficava fora do React Compiler (ver `useParadaServico`).
+ */
 export function ParadaProvider({ children, serviceId, rotaId }: ParadaProviderProps) {
+  'use no memo';
   const queryClient = useQueryClient();
-  // Buscar dados do serviço
-  const { service, isLoading, isError, isRefetching: isServiceRefetching } = useFindOneService(serviceId);
-
-  // TRANSFER: serviço ponto-a-ponto (origem A → destino B). O wizard tem 2 pernas.
-  const isTransfer = service?.serviceType === ServiceType.TRANSFER;
-
-  // Fallback de endereço (quando backend não retorna embedded)
-  const embeddedAddress = service?.address ?? null;
-  const shouldFetchAddress = !embeddedAddress && !!service?.addressId;
-  const { address: fetchedAddress } = useFindOneAddress(
-    shouldFetchAddress ? service?.addressId || null : null
-  );
-
-  // ── Gating de início de parada (regras configuráveis por empresa) ─────────
-  // Backend é a fonte de verdade; aqui apenas desabilitamos os botões e
-  // mostramos um toast antecipando a rejeição (UX). Lê os flags de `me`.
-  // `useGetMe` (GET /drivers/me) resolve o motorista logado seja ele funcionário
-  // ou terceirizado — o antigo useGetProfile (/collaborators/profile) 404ava para
-  // terceirizado e apagava a regra operacional para ele.
-  const { me } = useGetMe();
-  // Opt-out: mesma semântica do backend. Perfil ainda não carregado (rede ruim,
-  // primeiro render) NÃO pode desligar a regra — na dúvida, ela vale.
-  // `useMemo` (não só o objeto em si): sem isso `rules` — e `completionRequirements`
-  // dentro dele — ganham identidade nova A CADA RENDER, e todo `useMemo` rio abaixo
-  // que lista `requirements`/`completionRequirements` nas deps (SharedEtapaDados,
-  // useServiceCompletion, TransferEtapaFinalizarColeta) nunca bate o cache — a
-  // memoização inteira fica decorativa.
-  const rules = useMemo(() => resolveCompanyRules(me?.companyFeatures), [me?.companyFeatures]);
-  const { services: routeServices } = useFindServicesByRoutingId(service?.routingId || rotaId || '');
-  const stopGate = useStopStatus({
-    service: service ?? null,
-    allServices: routeServices,
-    currentServiceId: serviceId,
-    enforceSingleActiveStop: rules.enforceSingleActiveStop,
-    enforceStopOrder: rules.enforceStopOrder,
-  });
-  const canStartService = stopGate.canStartService;
-  const startBlockReason = stopGate.startBlockReason;
-
-  // Pedidos da MESMA PARADA que o serviço corrente — MESMA função
-  // (`resolvePedidosDaParada`) que a tela do índice de notas usa, para as duas
-  // concordarem sobre o que é "uma parada" (mesmo motivo do `stopGate` acima,
-  // que já agrupa por vizinhança para o gate de "uma por vez"/ordem).
-  const pedidosDaParada = useMemo(
-    () => resolvePedidosDaParada(routeServices, serviceId),
-    [routeServices, serviceId],
-  );
-
-  // A PARADA está atendida quando QUALQUER nota dela chegou (IN_ATTENDANCE) ou
-  // passou disso (Camada 3, §3 da spec: chegada é da PORTA, não de cada nota)
-  // **E** o grupo é ELEGÍVEL para esse gate (`resolveParadaAtendidaElegivel`,
-  // que por baixo já filtra por `resolveTemEtapaPropriaAntesDoAtendimento` —
-  // todas as notas DELIVERY).
-  //
-  // O filtro de elegibilidade (revisão 3) é obrigatório: sem ele, um grupo
-  // misto (DELIVERY+SERVICE, mesmo sentido `D` em `stopKeyOf`) vazava a
-  // chegada por PORTA para uma nota que ainda não tinha entrado em atendimento
-  // de verdade — a nota SERVICE entra em atendimento pelo próprio pré-passo de
-  // equipamento, `isParadaAtendida` virava `true`, e a nota DELIVERY do MESMO
-  // grupo pulava `EtapaInicial` (`entrega/index.tsx`) sem NUNCA disparar seu
-  // próprio `start-attendance` — o índice também já recusa esse grupo
-  // (`mostraBlocoDeChegada`/`handleOpenNota` em `parada/[pid]/index.tsx` usam
-  // o MESMO `resolveTemEtapaPropriaAntesDoAtendimento`), então a nota fazia
-  // toda a conferência com o backend ainda em PENDING. Índice e fluxo têm que
-  // concordar sobre elegibilidade usando o MESMO predicado — se um recuar e o
-  // outro não, a nota atravessa a etapa 1 sem chegada real.
-  //
-  // EXPOSTO AO LADO de `isServiceStarted` (abaixo), NÃO no lugar dele — revisão
-  // do Task 2 (findings 1 e 3): redefinir `isServiceStarted` globalmente para
-  // este valor vazou a semântica de "porta" para consumidores que perguntam
-  // sobre o SERVIÇO, não a parada:
-  //   - com a rota vazia/offline (cold start, deep link, `routingId` zerado por
-  //     CANCEL_ORDER/RETURN_TO_POOL), `pedidosDaParada` cai para `[]` e
-  //     `isParadaAtendida` mentia `false` mesmo com o serviço já IN_ATTENDANCE
-  //     — reabria `EtapaInicial` até numa parada de 1 nota;
-  //   - `service/index.tsx` usa `isServiceStarted` para o pré-check de
-  //     equipamento (`!isServiceStarted && needsMaterialCheck`), que é "antes
-  //     do motorista iniciar ESTE serviço", não "antes da porta ser atendida"
-  //     — com o valor da parada (sem o filtro de elegibilidade), notas 2..N de
-  //     um grupo D (DELIVERY+SERVICE) pulariam a conferência de equipamento.
-  // Só `entrega/index.tsx` (o único lugar onde a chegada por PORTA faz
-  // sentido) combina `isServiceStarted` com `isParadaAtendida` — ver
-  // comentário lá.
-  const isParadaAtendida = resolveParadaAtendidaElegivel(pedidosDaParada);
-
+  const {
+    service,
+    isLoading,
+    isError,
+    isServiceRefetching,
+    isTransfer,
+    embeddedAddress,
+    fetchedAddress,
+    rules,
+    canStartService,
+    startBlockReason,
+    pedidosDaParada,
+    isParadaAtendida,
+    isServiceStartedRaw,
+    isTerminalStatus,
+    hasReturn,
+  } = useParadaServico({ serviceId, rotaId });
   const queueRouteAction = useQueueRouteAction();
 
-  // `arrived` é derivado do status do backend — nunca fonte de verdade local.
-  // O botão "Estou aqui" chama /services/:id/start-attendance, que move o serviço
-  // para IN_ATTENDANCE; o refetch propaga aqui e `arrived` vira true. O fluxo de
-  // etapas (confirmação, recebedor, finalização) só abre quando EM ATENDIMENTO —
-  // IN_PROGRESS é apenas "a caminho" e não deve abrir o fluxo.
-  const isServiceStartedRaw = !!(service && (service.status === ServiceStatus.IN_ATTENDANCE || service.isInAttendance === true));
+  // Efeito 1.
   const {
     etapa, setEtapa, goToNextStep, goToPreviousStep,
     arrived, setArrived, delivered, setDelivered,
@@ -147,21 +73,7 @@ export function ParadaProvider({ children, serviceId, rotaId }: ParadaProviderPr
     resetFluxo,
   } = useParadaFluxo({ isTransfer, isServiceStartedRaw });
 
-  const {
-    showPaymentModal, setShowPaymentModal, paymentAmount, setPaymentAmount, paymentMethod, setPaymentMethod,
-    deliveryCode, setDeliveryCode, bypassReasonCode, setBypassReasonCode, bypassReasonText, setBypassReasonText,
-    pickupCode, setPickupCode, pickupBypassReasonCode, setPickupBypassReasonCode,
-    pickupBypassReasonText, setPickupBypassReasonText,
-    zerarCobrancaECodigos,
-  } = useParadaCobranca();
-
-  // `isServiceStarted` volta a ser SÓ deste serviço (revisão do Task 2, findings
-  // 1/3) — mesma fonte de verdade que `arrived`, como sempre foi. Continua
-  // sendo o que os outros 4 consumidores (coleta/service/transfer e os
-  // handleBack de *Confirmacao) esperam. A pergunta "a PORTA chegou" é
-  // `isParadaAtendida`, acima, exposta separadamente.
-  const isServiceStarted = isServiceStartedRaw;
-
+  // Efeito 2.
   const {
     linesState, fetchLines, checkLine,
     checkCompleted, setCheckCompleted, completeCheck,
@@ -169,6 +81,7 @@ export function ParadaProvider({ children, serviceId, rotaId }: ParadaProviderPr
     linesFetchedRef, resetLinhas,
   } = useParadaLinhas({ serviceId, rotaId, service, queryClient, queueRouteAction });
 
+  // Efeitos 3 e 4.
   const {
     recipient, setRecipient, updateRecipient, resetRecipient,
     photos, setPhotos, signature, setSignatureState, setSignature, addFoto, removeFoto,
@@ -178,10 +91,23 @@ export function ParadaProvider({ children, serviceId, rotaId }: ParadaProviderPr
     skipNextRecipientAutofillRef, limparEvidencia, resetEvidencia,
   } = useParadaEvidencia({ service });
 
-  // `hasReturn`: esta parada tem coleta/devolução no mesmo stop. Fonte de verdade é a
-  // flag do backend; como fallback, inferimos da presença de linhas direction=PICKUP.
-  const hasReturn = !!(service?.hasReturn || hasPickupLines(service));
+  // Efeito 5.
+  const {
+    formState, setFormState, hasFormGroups,
+    fetchFormGroups, setFormAnswer, submitFormAnswers,
+    resetFormulario,
+  } = useParadaFormulario({ service, rotaId, queryClient, queueRouteAction });
 
+  // Sem efeito aqui: o reset por serviceId é o efeito 12, no fim.
+  const {
+    showPaymentModal, setShowPaymentModal, paymentAmount, setPaymentAmount, paymentMethod, setPaymentMethod,
+    deliveryCode, setDeliveryCode, bypassReasonCode, setBypassReasonCode, bypassReasonText, setBypassReasonText,
+    pickupCode, setPickupCode, pickupBypassReasonCode, setPickupBypassReasonCode,
+    pickupBypassReasonText, setPickupBypassReasonText,
+    zerarCobrancaECodigos,
+  } = useParadaCobranca();
+
+  // Sem efeito.
   const {
     transferLeg, setTransferLeg, pickupDone, setPickupDone, pickupEvidence, setPickupEvidence,
     commitPickupLeg, resetTransfer,
@@ -196,25 +122,7 @@ export function ParadaProvider({ children, serviceId, rotaId }: ParadaProviderPr
     setEtapa,
   });
 
-  // Endereço efetivo é leg-aware no TRANSFER: origem na perna de coleta, destino na
-  // perna de entrega. Nos demais tipos, é o endereço único do serviço.
-  const effectiveAddress = isTransfer
-    ? ((transferLeg === 'pickup' ? service?.pickupAddress : service?.deliveryAddress) ?? null)
-    : (embeddedAddress ?? fetchedAddress ?? null);
-
-  const {
-    formState, setFormState, hasFormGroups,
-    fetchFormGroups, setFormAnswer, submitFormAnswers,
-    resetFormulario,
-  } = useParadaFormulario({ service, rotaId, queryClient, queueRouteAction });
-
-  // Status terminal => não persistir nem hidratar nada (e limpar resíduo local).
-  const isTerminalStatus =
-    service?.status === ServiceStatus.COMPLETED ||
-    service?.status === ServiceStatus.FAILED ||
-    service?.status === ServiceStatus.CANCELED;
-
-  // Persistência do rascunho: hidratação e retomada (o auto-save vem depois do upload incremental).
+  // Efeitos 6, 7 e 8.
   const { hydratedRef, saveBackendDraft } = useParadaRascunho({
     serviceId,
     service,
@@ -239,8 +147,10 @@ export function ParadaProvider({ children, serviceId, rotaId }: ParadaProviderPr
     setPickupEvidence,
   });
 
+  // Efeitos 9 e 10.
   useParadaUploadIncremental({ serviceId, rotaId, isTerminalStatus, photos, setPhotos, signature, setSignatureState });
 
+  // Efeito 11.
   useParadaRascunhoAutoSave({
     serviceId,
     hydratedRef,
@@ -262,22 +172,37 @@ export function ParadaProvider({ children, serviceId, rotaId }: ParadaProviderPr
     pickupEvidence,
   });
 
-  // Função de reset
+  // `isServiceStarted` volta a ser SÓ deste serviço (revisão do Task 2, findings
+  // 1/3) — mesma fonte de verdade que `arrived`, como sempre foi. Continua
+  // sendo o que os outros 4 consumidores (coleta/service/transfer e os
+  // handleBack de *Confirmacao) esperam. A pergunta "a PORTA chegou" é
+  // `isParadaAtendida` (ver `useParadaServico`), exposta separadamente.
+  const isServiceStarted = isServiceStartedRaw;
+
+  // Endereço efetivo é leg-aware no TRANSFER: origem na perna de coleta, destino na
+  // perna de entrega. Nos demais tipos, é o endereço único do serviço.
+  const effectiveAddress = isTransfer
+    ? ((transferLeg === 'pickup' ? service?.pickupAddress : service?.deliveryAddress) ?? null)
+    : (embeddedAddress ?? fetchedAddress ?? null);
+
+  // Função de reset: cada hook zera o que é dele (todos os setters no mesmo handler, então o React junta tudo num
+  // render só, como antes).
   const resetState = useCallback(() => {
-    resetTransfer();
+    resetFluxo();
     resetEvidencia();
     resetLinhas();
-    resetFormulario();
+    resetTransfer();
     zerarCobrancaECodigos();
-    resetFluxo();
+    resetFormulario();
     // Limpa o draft local e o do backend (best-effort).
     if (serviceId) {
       void clearParadaDraft(serviceId);
       void serviceService.clearDraft(serviceId).catch(() => {});
     }
-  }, [serviceId, resetTransfer, resetEvidencia, resetLinhas, resetFormulario, zerarCobrancaECodigos, resetFluxo]);
+    // Os resets são estáveis (`useCallback` sem dependências): na prática só `serviceId` muda a identidade, como antes.
+  }, [serviceId, resetFluxo, resetEvidencia, resetLinhas, resetTransfer, zerarCobrancaECodigos, resetFormulario]);
 
-  // Reset da cobrança e dos códigos quando o serviceId muda: continua sendo o último efeito do provider.
+  // Efeito 12.
   useZerarCobrancaAoTrocarDeParada(serviceId, zerarCobrancaECodigos);
 
   const value: ParadaContextValue = {
