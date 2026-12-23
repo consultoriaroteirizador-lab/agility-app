@@ -49,6 +49,9 @@ jest.mock('@/services/storage/paradaDraftStorage', () => ({
 jest.mock('@/components', () => ({ ServiceFlowTheme: ({ children }: { children: unknown }) => children }));
 jest.mock('expo-image-picker', () => ({}));
 
+// O uuid do expo-crypto vem vazio do mock nativo do jest-expo.
+let mockUuidSeq = 0;
+jest.mock('expo-crypto', () => ({ randomUUID: () => `uuid-${++mockUuidSeq}` }));
 const mockEnqueue = jest.fn();
 jest.mock('@/services/offline/routeActions', () => ({ enqueueRouteAction: (...a: unknown[]) => mockEnqueue(...a) }));
 jest.mock('@/services/outbox/useOutboxSync', () => ({ useOutboxOwner: () => 'tenant-1:driver-1' }));
@@ -175,6 +178,7 @@ describe('ParadaContext sem rede (Task 11)', () => {
         expect(mockEnqueue).toHaveBeenCalledWith(
             client,
             {
+                id: expect.any(String),
                 kind: 'FORM_ANSWER',
                 routingId: 'r1',
                 serviceId: 's1',
@@ -190,6 +194,28 @@ describe('ParadaContext sem rede (Task 11)', () => {
             },
             'tenant-1:driver-1',
         );
+        expect(ctx.formCompleted).toBe(true);
+    });
+
+    it('online, o formulário cai por rede: o POST leva clientActionId e o item da fila usa o MESMO id', async () => {
+        await montar();
+        mockCreateAnswer.mockRejectedValue(semRede);
+
+        act(() => {
+            ctx.setFormAnswer('q1', 'Sim');
+        });
+        await act(async () => {
+            await ctx.submitFormAnswers();
+        });
+
+        expect(mockCreateAnswer).toHaveBeenCalledTimes(1);
+        const enviado = mockCreateAnswer.mock.calls[0][0];
+        expect(typeof enviado.clientActionId).toBe('string');
+        expect(enviado).toMatchObject({ formGroupId: 'fg1', entityType: 'SERVICE', entityId: 's1' });
+        const [, item] = mockEnqueue.mock.calls[0];
+        expect(item.id).toBe(enviado.clientActionId);
+        // O corpo da fila é o do driver-sync: lá o id vai no próprio item, não no payload.
+        expect(item.payload).not.toHaveProperty('clientActionId');
         expect(ctx.formCompleted).toBe(true);
     });
 

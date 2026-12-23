@@ -17,6 +17,11 @@ export type { RouteActionKind } from './localProjection'
 export type RouteActionFileField = 'photoProof' | 'customerSignature' | 'pickupCompletion.photoProof' | 'pickupCompletion.customerSignature'
 
 export interface RouteActionInput {
+  /**
+   * O id do item (a chave de idempotência do back). Vem de quem já o mandou no envio online (`runOrQueue`), para os
+   * dois caminhos levarem o mesmo; sem ele, um uuid novo.
+   */
+  id?: string
   kind: RouteActionKind
   routingId: string
   serviceId?: string
@@ -44,12 +49,12 @@ export interface RouteActionOutboxPayload {
 }
 
 /**
- * Guarda a ação na fila com um id novo (a chave de idempotência do back) e a hora do fato (a do toque, ou a de agora),
+ * Guarda a ação na fila com o id de quem chama ou um novo (a chave de idempotência do back) e a hora do fato (a do toque, ou a de agora),
  * copia as fotos para um lugar durável e projeta a ação no cache para o wizard seguir. Rejeita se não conseguir
  * guardar (disco cheio): nada fica projetado e quem chama mantém a tela.
  */
 export async function enqueueRouteAction(qc: QueryClient, input: RouteActionInput, owner: string): Promise<void> {
-  const id = randomUUID()
+  const id = input.id ?? randomUUID()
   const occurredAt = input.occurredAt ?? new Date().toISOString()
   const groups = (input.localFiles ?? []).filter(g => g.uris.length > 0)
   const allUris = groups.flatMap(g => g.uris)

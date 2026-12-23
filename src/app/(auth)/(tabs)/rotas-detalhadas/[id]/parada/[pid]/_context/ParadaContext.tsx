@@ -835,10 +835,12 @@ export function ParadaProvider({ children, serviceId, rotaId }: ParadaProviderPr
           entityId: service.id,
           formAnswers,
         };
-        // Sem rede (ou caiu por rede): a resposta vai para a fila com o mesmo corpo e o wizard segue.
+        // Sem rede (ou caiu por rede): a resposta vai para a fila com o mesmo corpo e o wizard segue. O id da ação
+        // vai no POST (clientActionId) e é o id do item da fila: se o POST gravou e a resposta se perdeu, o back
+        // reconhece a repetição em vez de criar uma segunda resposta.
         await runOrQueue(
-          () => createFormGroupAnswerMutation.createFormGroupAnswer(answer),
-          () => queueRouteAction({ kind: 'FORM_ANSWER', routingId: rotaId, serviceId: service.id, payload: { ...answer }, occurredAt: answer.respondedAt }),
+          id => createFormGroupAnswerMutation.createFormGroupAnswer({ ...answer, clientActionId: id }),
+          id => queueRouteAction({ id, kind: 'FORM_ANSWER', routingId: rotaId, serviceId: service.id, payload: { ...answer }, occurredAt: answer.respondedAt }),
           rotaId,
         );
       }

@@ -27,6 +27,7 @@ import { urls } from '@/config/urls';
 
 import { offerBatteryOptimizationExemption } from './batteryOptimization';
 import { createSingleFlight } from './singleFlight';
+import type { TrackingToken } from './trackingToken';
 
 // Interface para configuração do setConfig
 interface GeolocationSetConfig {
@@ -86,6 +87,11 @@ export type TrackingAuthConfig = {
   refreshToken?: string;
   /** Expiração do access token em epoch SEGUNDOS (opcional). */
   expiresAt?: number;
+  /**
+   * Token só de rastreamento (`trk_`). Presente, o SDK recebe só `Authorization: Bearer trk_…` e nada do JWT nem do
+   * refresh token. Ausente (rota ainda não publicada, ou falha sem guardado), o comportamento de antes, com o JWT.
+   */
+  trackingToken?: TrackingToken;
 };
 
 // Estado do serviço
@@ -113,12 +119,30 @@ let motionCallbacks: MotionCallback[] = [];
 let authRefreshCallbacks: AuthRefreshCallback[] = [];
 
 /**
+ * Nesta sessão do SDK já foi gravado um bloco `authorization` (modo JWT, com o refresh token). O `setConfig` só
+ * acrescenta à config (doc do SDK), e a doc não mostra como tirar uma chave: quem passa para o `trk_` no meio da
+ * sessão sobrescreve o bloco (refresh token vazio, accessToken = trk_). O `ready({ reset: true })` da próxima
+ * abertura regrava a config inteira, já sem o bloco.
+ */
+let authorizationBlockWritten = false;
+
+/** Bloco que substitui o do modo JWT: nenhum refresh token fica gravado, e o Bearer automático do SDK é o trk_. */
+const neutralAuthorization = (t: TrackingToken) => ({
+  strategy: 'JWT' as const,
+  accessToken: t.token,
+  refreshToken: '',
+  expires: Math.floor(Date.parse(t.expiresAt) / 1000),
+});
+
+/**
  * Configurações padrão do Background Geolocation
  * Na v5.x, a configuração usa namespaces aninhados
  * @see https://transistorsoft.github.io/react-native-background-geolocation/
  */
 const getDefaultConfig = (authConfig: TrackingAuthConfig) => {
-  const hasRefresh = !!authConfig.refreshToken;
+  const trk = authConfig.trackingToken;
+  // Com o trk_, nada do JWT nem do refresh token entra na config que o SDK grava em disco.
+  const hasRefresh = !trk && !!authConfig.refreshToken;
 
   // SEMPRE envia o header Authorization. O bloco `authorization` (abaixo) é só um
   // bônus de auto-refresh em background; não dá pra depender dele sozinho — se o
@@ -127,7 +151,7 @@ const getDefaultConfig = (authConfig: TrackingAuthConfig) => {
   const httpHeaders: Record<string, string> = {
     'Content-Type': 'application/json',
     'x-tenant-id': authConfig.tenantId,
-    Authorization: `Bearer ${authConfig.accessToken}`,
+    Authorization: `Bearer ${trk ? trk.token : authConfig.accessToken}`,
   };
 
   const authorization = hasRefresh
@@ -276,6 +300,8 @@ export async function initializeBackgroundGeolocation(authConfig: TrackingAuthCo
 
   // Ready do plugin - usando any pois o tipo Config da v5.x não está completamente tipado
   const state = await BackgroundGeolocation.ready(config as any);
+  // reset:true regravou a config inteira: só há bloco authorization se esta config tem.
+  authorizationBlockWritten = 'authorization' in config;
 
   trackingState.isInitialized = true;
   trackingState.driverId = authConfig.driverId;
@@ -554,9 +580,19 @@ function onGeofencesChangeHandler(event: GeofencesChangeEvent) {
  * antigo e retornariam 401 até que o tracking fosse reiniciado.
  */
 export async function updateBackgroundGeolocationAuth(
-  authConfig: Pick<TrackingAuthConfig, 'accessToken' | 'tenantId' | 'refreshToken' | 'expiresAt'>
+  authConfig: Pick<TrackingAuthConfig, 'accessToken' | 'tenantId' | 'refreshToken' | 'expiresAt' | 'trackingToken'>
 ): Promise<void> {
   if (!trackingState.isInitialized) {
+    return;
+  }
+
+  // Modo trk_: só o header. A rotação do JWT não muda nada aqui.
+  const trk = authConfig.trackingToken;
+  if (trk) {
+    await BackgroundGeolocation.setConfig({
+      http: { headers: { Authorization: `Bearer ${trk.token}`, 'x-tenant-id': authConfig.tenantId } },
+      ...(authorizationBlockWritten ? { authorization: neutralAuthorization(trk) } : {}),
+    } as unknown as Parameters<typeof BackgroundGeolocation.setConfig>[0]);
     return;
   }
 
@@ -579,6 +615,7 @@ export async function updateBackgroundGeolocationAuth(
         ...(authConfig.expiresAt ? { expires: authConfig.expiresAt } : {}),
       },
     } as unknown as Parameters<typeof BackgroundGeolocation.setConfig>[0]);
+    authorizationBlockWritten = true;
     return;
   }
 
@@ -921,6 +958,7 @@ export async function cleanupBackgroundGeolocation(): Promise<void> {
   geofenceCallbacks = [];
   motionCallbacks = [];
   authRefreshCallbacks = [];
+  authorizationBlockWritten = false;
 
   // Resetar estado
   trackingState = {

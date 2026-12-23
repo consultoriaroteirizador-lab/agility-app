@@ -54,11 +54,12 @@ async function renderAndFlush() {
 // vezes nao e suficiente e o teste lia o valor antigo (flaky). Em vez de aumentar um numero
 // fixo de flushes (mesma fragilidade, so com folga maior), espera pela condicao de verdade,
 // com um teto para nunca travar o jest se o comportamento quebrar de verdade.
-async function waitForCondition(predicate: () => boolean, maxTries = 50) {
+// Espera por tempo (até ~2 s), não por um número de microtarefas: no runner do CI a query leva mais ciclos.
+async function waitForCondition(predicate: () => boolean, maxTries = 100) {
     for (let i = 0; i < maxTries && !predicate(); i += 1) {
         // eslint-disable-next-line no-await-in-loop
         await act(async () => {
-            await Promise.resolve();
+            await new Promise((resolve) => setTimeout(resolve, 20));
         });
     }
 }

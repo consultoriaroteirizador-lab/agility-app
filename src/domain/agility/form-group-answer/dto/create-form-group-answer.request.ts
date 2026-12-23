@@ -23,4 +23,9 @@ export interface CreateFormGroupAnswerRequest {
   entityType: FormEntityType
   entityId: string
   formAnswers: FormAnswerPayload[]
+  /**
+   * Id da ação no aparelho (uuid). Repetido com o mesmo formulário e entidade, o back devolve a resposta que já existe
+   * em vez de criar outra. É o mesmo id do item da fila, se o envio cair por rede.
+   */
+  clientActionId?: string
 }

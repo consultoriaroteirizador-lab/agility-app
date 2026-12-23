@@ -138,6 +138,15 @@ describe('enqueueRouteAction', () => {
     expect(item.payload).toMatchObject({ occurredAt: '2026-12-16T11:59:00.000Z' })
   })
 
+  it('id de quem chama: o mesmo do envio online (clientActionId) vira o id do item e vai ao driver-sync', async () => {
+    const answer = { formGroupId: 'fg1', respondedAt: NOW, entityType: 'SERVICE', entityId: 's1', formAnswers: [] }
+    await enqueueRouteAction(qc, { id: 'acao-123', kind: 'FORM_ANSWER', routingId: 'r1', serviceId: 's1', payload: answer }, OWNER)
+    const [item] = await mockStore.list(OWNER)
+    expect(item.id).toBe('acao-123')
+    await drainOutbox(OWNER, mockStore)
+    expect(mockPost).toHaveBeenCalledWith('/driver-sync/actions', expect.objectContaining({ id: 'acao-123', kind: 'FORM_ANSWER', payload: answer }))
+  })
+
   it('sem arquivos: não persiste nada', async () => {
     await enqueueRouteAction(qc, { kind: 'SERVICE_START', routingId: 'r1', serviceId: 's1', payload: {} }, OWNER)
     expect(mockPersist).not.toHaveBeenCalled()
