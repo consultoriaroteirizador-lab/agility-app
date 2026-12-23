@@ -1,8 +1,20 @@
-/** Task 11: aceitar a oferta precisa do servidor na hora. Sem rede avisa e não chama a API; a oferta fica no popup. */
+/**
+ * Popup de oferta: aceitar precisa do servidor na hora. Sem rede avisa e não chama a API; a oferta fica no popup
+ * (Task 11). Com rede, o aceite vai como `POST /routings/:id/accept` e a recusa do servidor vira a frase certa.
+ *
+ * Camada HTTP (ver `test/README.md`): `useFindOneDriver`, `useFindBroadcastingRoutings`, `useAcceptRouting`, os
+ * services, as APIs e os interceptors são os reais; o servidor é o `setupFakeApi`. Continuam mockados a casca visual
+ * (`@/components`), o router, o toast, a sessão (`useAuthCredentialsService`, que lê o cofre do aparelho) e o GPS.
+ */
 import React from 'react';
 
-import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import TestRenderer, { act } from 'react-test-renderer';
+import { onlineManager } from '@tanstack/react-query';
+import { router } from 'expo-router';
+import { act } from 'react-test-renderer';
+
+import { OFERTA_INDISPONIVEL } from '@/services/offer/acceptOfferError';
+import { fail, ok, setupFakeApi } from '@test/http/fakeApi';
+import { flush, renderWithProviders } from '@test/render';
 
 import { OfferAlertProvider } from '../OfferAlertProvider';
 
@@ -27,43 +39,72 @@ jest.mock('@/services/Toast/useToast', () => ({ useToastService: () => ({ showTo
 jest.mock('@/services/authCredentials/useAuthCredentialsService', () => ({
     useAuthCredentialsService: () => ({ userAuth: { driverId: 'd1' } }),
 }));
-jest.mock('@/domain/agility/driver/useCase', () => ({ useFindOneDriver: () => ({ driver: { isAvailable: true } }) }));
 jest.mock('@/app/(auth)/(tabs)/rotas-detalhadas/[id]/parada/[pid]/_hooks/useUserLocation', () => ({
     useUserLocation: () => ({ userLocation: null }),
 }));
-const mockAcceptAsync = jest.fn();
-const mockRoutings = [{ id: 'o1', code: 'R-1', offerExpiresAt: null, totalServices: 3, totalValue: 100 }];
-jest.mock('@/domain/agility/routing/useCase', () => ({
-    payloadDeAceite: () => ({}),
-    useAcceptRouting: () => ({ acceptRoutingAsync: mockAcceptAsync, isLoading: false }),
-    useFindBroadcastingRoutings: () => ({ routings: mockRoutings, dataUpdatedAt: 1 }),
-}));
+
+const OFERTA = { id: 'o1', code: 'R-1', offerExpiresAt: null, totalServices: 3, totalValue: 100 };
+const ACEITE = '/routings/:id/accept';
+const DIVULGADAS = '/routings/broadcasting';
+
+const http = setupFakeApi();
+
+beforeEach(() => {
+    mockButtons = {};
+    http.on('GET', '/drivers/:id', ok({ id: 'd1', isAvailable: true }));
+    http.on('GET', DIVULGADAS, ok([OFERTA]));
+});
 
 afterEach(() => {
     onlineManager.setOnline(true);
     jest.clearAllMocks();
 });
 
-it('offline: "Aceitar" avisa "Disponível só com internet." e não chama a API', async () => {
-    const client = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } });
-    mockButtons = {};
-    let tree!: TestRenderer.ReactTestRenderer;
-    await act(async () => {
-        tree = TestRenderer.create(
-            <QueryClientProvider client={client}>
-                <OfferAlertProvider>{null}</OfferAlertProvider>
-            </QueryClientProvider>,
-        );
-    });
+async function abrirPopup() {
+    const r = await renderWithProviders(<OfferAlertProvider>{null}</OfferAlertProvider>);
+    await flush();
     expect(mockButtons.Aceitar).toBeDefined();
-    onlineManager.setOnline(false);
+    return r;
+}
 
+async function aceitar() {
     await act(async () => {
         await mockButtons.Aceitar.onPress?.();
     });
+    await flush();
+}
 
-    expect(mockAcceptAsync).not.toHaveBeenCalled();
+it('offline: "Aceitar" avisa "Disponível só com internet." e não chama a API', async () => {
+    await abrirPopup();
+    onlineManager.setOnline(false);
+
+    await aceitar();
+
+    expect(http.callsTo('POST', ACEITE)).toEqual([]);
     expect(mockShowToast).toHaveBeenCalledWith({ message: 'Disponível só com internet.', type: 'error' });
-    act(() => tree.unmount());
-    client.clear();
+});
+
+it('online: o aceite vai como POST /routings/o1/accept, avisa e leva para a home', async () => {
+    http.on('POST', ACEITE, ok({ ...OFERTA, status: 'ASSIGNED' }));
+    await abrirPopup();
+
+    await aceitar();
+
+    expect(http.callsTo('POST', ACEITE).map((c) => c.path)).toEqual(['/routings/o1/accept']);
+    // Sem GPS as coordenadas ficam `undefined` e não vão no JSON; o valor esperado está desligado (ENVIA_VALOR_ESPERADO).
+    expect(http.lastCall('POST', ACEITE)?.body).toEqual({});
+    expect(mockShowToast).toHaveBeenCalledWith({ message: 'Rota aceita com sucesso', type: 'success' });
+    expect(router.push).toHaveBeenCalledWith('/(auth)/(tabs)');
+});
+
+it('online, oferta já tomada (409 OFFER_NOT_AVAILABLE): frase amigável pelo código e a lista de ofertas recarrega', async () => {
+    http.on('POST', ACEITE, fail(409, 'OFFER_NOT_AVAILABLE', 'Routing o1 is not BROADCASTING'));
+    await abrirPopup();
+    const buscasAntes = http.callsTo('GET', DIVULGADAS).length;
+
+    await aceitar();
+
+    expect(mockShowToast).toHaveBeenCalledWith({ message: OFERTA_INDISPONIVEL, type: 'error' });
+    expect(router.push).not.toHaveBeenCalled();
+    expect(http.callsTo('GET', DIVULGADAS).length).toBeGreaterThan(buscasAntes);
 });

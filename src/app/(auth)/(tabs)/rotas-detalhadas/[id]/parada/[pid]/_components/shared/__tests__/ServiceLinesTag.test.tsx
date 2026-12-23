@@ -7,17 +7,7 @@ import type { ServiceResponse } from '@/domain/agility/service/dto';
 import { ServiceType } from '@/domain/agility/service/dto/types';
 import { theme } from '@/theme';
 
-jest.mock('react-native-webview', () => ({ WebView: () => null }));
-jest.mock('@react-native-async-storage/async-storage', () =>
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
-);
-jest.mock('react-native-background-geolocation', () => ({
-    __esModule: true,
-    default: { ready: jest.fn(), onLocation: jest.fn(), removeListeners: jest.fn() },
-}));
 jest.mock('@/components/Icon/LocalIcon', () => ({ LocalIcon: () => null }));
-jest.mock('@expo/vector-icons', () => ({ Ionicons: () => null }));
 jest.mock('@/components/Modal/Modal', () => ({
     __esModule: true,
     default: ({ isVisible, children }: { isVisible: boolean; children: unknown }) => (isVisible ? children : null),

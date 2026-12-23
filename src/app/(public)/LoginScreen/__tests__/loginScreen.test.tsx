@@ -20,16 +20,6 @@ import { theme } from '@/theme';
 import { MultipleAccounts } from '../_components/MultipleAccounts';
 
 // --- Mocks de leaf ----------------------------------------------------------
-// O barrel de @/components arrasta o WebView (modulo nativo) so pelo import.
-jest.mock('react-native-webview', () => ({ WebView: () => null }));
-jest.mock('@react-native-async-storage/async-storage', () =>
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
-);
-jest.mock('react-native-background-geolocation', () => ({
-  __esModule: true,
-  default: { ready: jest.fn(), onLocation: jest.fn(), removeListeners: jest.fn() },
-}));
 
 jest.mock('@/hooks', () => ({
   useImageBackground: () => null,

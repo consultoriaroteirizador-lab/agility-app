@@ -18,11 +18,7 @@ const mockDiscard = jest.fn().mockResolvedValue(undefined);
 jest.mock('@/services/outbox/discardOutboxItem', () => ({ discardOutboxItem: (...a: unknown[]) => mockDiscard(...a) }));
 jest.mock('@/services/Toast/useToast', () => ({ useToastService: () => ({ showToast: jest.fn() }) }));
 jest.mock('@/services/outbox/useOutboxSync', () => ({ useOutboxItems: () => mockFailed }));
-jest.mock('react-native-webview', () => ({ WebView: () => null }));
-jest.mock('react-native-background-geolocation', () => ({ __esModule: true, default: { ready: jest.fn(), onLocation: jest.fn(), removeListeners: jest.fn() } }));
-jest.mock('@react-native-async-storage/async-storage', () => require('@react-native-async-storage/async-storage/jest/async-storage-mock'));
 jest.mock('@/components/Icon/LocalIcon', () => ({ LocalIcon: () => null }));
-jest.mock('@expo/vector-icons', () => ({ Ionicons: () => null, MaterialIcons: () => null }));
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { SyncNotices } = require('../SyncNotices');

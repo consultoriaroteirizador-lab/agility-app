@@ -9,17 +9,7 @@ import TestRenderer, { act } from 'react-test-renderer';
 
 import { theme } from '@/theme';
 
-jest.mock('react-native-webview', () => ({ WebView: () => null }));
-jest.mock('@react-native-async-storage/async-storage', () =>
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
-);
-jest.mock('react-native-background-geolocation', () => ({
-    __esModule: true,
-    default: { ready: jest.fn(), onLocation: jest.fn(), removeListeners: jest.fn() },
-}));
 jest.mock('@/components/Icon/LocalIcon', () => ({ LocalIcon: () => null }));
-jest.mock('@expo/vector-icons', () => ({ Ionicons: () => null }));
 // O teste só lê e chama as props: o Input real arrasta máscara e teclado, o picker real arrasta a câmera.
 jest.mock('@/components/Input/Input', () => ({ Input: () => null }));
 jest.mock('@/components/MultiPhotoPicker', () => ({ MultiPhotoPicker: () => null }));

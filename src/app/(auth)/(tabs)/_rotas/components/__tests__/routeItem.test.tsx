@@ -15,17 +15,6 @@ import { theme } from '@/theme';
 
 import { RouteItem } from '../RouteItem';
 
-// O barrel de @/components arrasta WebView, AsyncStorage e o SDK de geolocation
-// (modulos nativos) so pelo import.
-jest.mock('react-native-webview', () => ({ WebView: () => null }));
-jest.mock('@react-native-async-storage/async-storage', () =>
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
-);
-jest.mock('react-native-background-geolocation', () => ({
-    __esModule: true,
-    default: { ready: jest.fn(), onLocation: jest.fn(), removeListeners: jest.fn() },
-}));
 
 function renderRoute(totalValue: number) {
     const route = {

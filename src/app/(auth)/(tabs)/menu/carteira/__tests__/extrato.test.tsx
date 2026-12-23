@@ -17,21 +17,8 @@ import { theme } from '@/theme';
 import { formatCurrency } from '@/utils/formatCurrency';
 
 // --- Mocks de leaf ----------------------------------------------------------
-// O barrel de @/components arrasta WebView, AsyncStorage e o SDK de geolocation
-// (modulos nativos) so pelo import.
-jest.mock('react-native-webview', () => ({ WebView: () => null }));
-jest.mock('@react-native-async-storage/async-storage', () =>
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
-);
-jest.mock('react-native-background-geolocation', () => ({
-    __esModule: true,
-    default: { ready: jest.fn(), onLocation: jest.fn(), removeListeners: jest.fn() },
-}));
 // Os icones locais sao .svg, transformados pelo metro e NAO pelo jest.
 jest.mock('@/components/Icon/LocalIcon', () => ({ LocalIcon: () => null }));
-// `@expo/vector-icons` carrega a fonte de forma assincrona (aviso de act()).
-jest.mock('@expo/vector-icons', () => ({ Ionicons: () => null }));
 // `ButtonBack` usa o objeto `router` (nao o hook), entao os dois precisam existir.
 jest.mock('expo-router', () => ({
     useRouter: () => ({ push: jest.fn(), back: jest.fn() }),

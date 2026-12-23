@@ -8,15 +8,6 @@ import { theme } from '@/theme';
 
 import ChatInput from '../ChatInput';
 
-jest.mock('react-native-webview', () => ({ WebView: () => null }));
-jest.mock('@react-native-async-storage/async-storage', () =>
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
-);
-jest.mock('react-native-background-geolocation', () => ({
-    __esModule: true,
-    default: { ready: jest.fn(), onLocation: jest.fn(), removeListeners: jest.fn() },
-}));
 // O botão de anexo abre câmera/galeria (módulos nativos). Aqui só importa o campo de texto.
 jest.mock('../../ChatAttachmentButton', () => ({ __esModule: true, default: () => null }));
 jest.mock('@/services/Toast/useToast', () => ({ useToastService: () => ({ showToast: jest.fn() }) }));
