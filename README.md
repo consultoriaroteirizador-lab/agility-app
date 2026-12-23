@@ -109,3 +109,14 @@ yarn web:smoke      # app no navegador, contra o dev (ver web-smoke/README.md)
 
 Builds pelo EAS (`eas.json`), perfis `development`, `preview` e `production`. Checklists de
 publicação em `docs/publicacao-lojas-checklist-*.md`.
+
+A config do Firebase (`google-services.json`, usada pelo push no Android) fica fora do git. No EAS, ela entra
+como variável de ambiente do tipo arquivo, e o `app.config.ts` lê `GOOGLE_SERVICES_JSON`:
+
+```bash
+eas env:set --name GOOGLE_SERVICES_JSON --type file --value ./google-services.json \
+  --visibility secret --environment development --environment preview --environment production
+```
+
+Para rodar localmente, coloque o arquivo na raiz (peça a quem mantém o projeto Firebase `agility-router-app`).
+O app não usa o `GoogleService-Info.plist`: no iOS, o push sai pelo APNs do Expo.
