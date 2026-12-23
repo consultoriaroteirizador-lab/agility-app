@@ -13,7 +13,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { ServiceFlowTheme } from '@/components';
 import { useFindOneAddress } from '@/domain/agility/address/useCase';
 import { useGetMe } from '@/domain/agility/driver/useCase';
-import { PaymentMethodType, ServiceStatus, ServiceType } from '@/domain/agility/service/dto/types';
+import { ServiceStatus, ServiceType } from '@/domain/agility/service/dto/types';
 import { hasPickupLines } from '@/domain/agility/service/serviceLines';
 import { serviceService } from '@/domain/agility/service/serviceService';
 import { useFindOneService, useFindServicesByRoutingId } from '@/domain/agility/service/useCase';
@@ -25,6 +25,7 @@ import { useStopStatus } from '../_hooks/useStopStatus';
 import { resolveCompanyRules } from '../_utils/companyRules';
 
 import type { ParadaContextValue } from './paradaContext.types';
+import { useParadaCobranca, useZerarCobrancaAoTrocarDeParada } from './useParadaCobranca';
 import { useParadaEvidencia } from './useParadaEvidencia';
 import { useParadaFormulario } from './useParadaFormulario';
 import { useParadaLinhas } from './useParadaLinhas';
@@ -156,20 +157,13 @@ export function ParadaProvider({ children, serviceId, rotaId }: ParadaProviderPr
   const [finalizing, setFinalizing] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<Map<number, { loaded: number; total: number; percentage: number }>>(new Map());
 
-  // Estado de pagamento (cobrança na entrega)
-  const [showPaymentModal, setShowPaymentModal] = useState(false);
-  const [paymentAmount, setPaymentAmount] = useState('');
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethodType | null>(null);
-
-  // Estado do código de confirmação de entrega (short-lived — não persistido no draft).
-  const [deliveryCode, setDeliveryCode] = useState('');
-  const [bypassReasonCode, setBypassReasonCode] = useState<string | null>(null);
-  const [bypassReasonText, setBypassReasonText] = useState('');
-
-  // Estado do código de confirmação de retirada (short-lived — não persistido no draft).
-  const [pickupCode, setPickupCode] = useState('');
-  const [pickupBypassReasonCode, setPickupBypassReasonCode] = useState<string | null>(null);
-  const [pickupBypassReasonText, setPickupBypassReasonText] = useState('');
+  const {
+    showPaymentModal, setShowPaymentModal, paymentAmount, setPaymentAmount, paymentMethod, setPaymentMethod,
+    deliveryCode, setDeliveryCode, bypassReasonCode, setBypassReasonCode, bypassReasonText, setBypassReasonText,
+    pickupCode, setPickupCode, pickupBypassReasonCode, setPickupBypassReasonCode,
+    pickupBypassReasonText, setPickupBypassReasonText,
+    zerarCobrancaECodigos,
+  } = useParadaCobranca();
 
   // `isServiceStarted` volta a ser SÓ deste serviço (revisão do Task 2, findings
   // 1/3) — mesma fonte de verdade que `arrived`, como sempre foi. Continua
@@ -306,38 +300,20 @@ export function ParadaProvider({ children, serviceId, rotaId }: ParadaProviderPr
     setShowSuccess(false);
     setFinalizing(false);
     setUploadProgress(new Map());
-    setPaymentAmount('');
-    setPaymentMethod(null);
-    setShowPaymentModal(false);
-    setDeliveryCode('');
-    setBypassReasonCode(null);
-    setBypassReasonText('');
-    setPickupCode('');
-    setPickupBypassReasonCode(null);
-    setPickupBypassReasonText('');
     resetTransfer();
     resetEvidencia();
     resetLinhas();
     resetFormulario();
+    zerarCobrancaECodigos();
     // Limpa o draft local e o do backend (best-effort).
     if (serviceId) {
       void clearParadaDraft(serviceId);
       void serviceService.clearDraft(serviceId).catch(() => {});
     }
-  }, [serviceId, resetTransfer, resetEvidencia, resetLinhas, resetFormulario]);
+  }, [serviceId, resetTransfer, resetEvidencia, resetLinhas, resetFormulario, zerarCobrancaECodigos]);
 
-  // Reset payment state quando o serviceId mudar — evita carregar valores da parada anterior
-  useEffect(() => {
-    setShowPaymentModal(false);
-    setPaymentAmount('');
-    setPaymentMethod(null);
-    setDeliveryCode('');
-    setBypassReasonCode(null);
-    setBypassReasonText('');
-    setPickupCode('');
-    setPickupBypassReasonCode(null);
-    setPickupBypassReasonText('');
-  }, [serviceId]);
+  // Reset da cobrança e dos códigos quando o serviceId muda: continua sendo o último efeito do provider.
+  useZerarCobrancaAoTrocarDeParada(serviceId, zerarCobrancaECodigos);
 
   const value: ParadaContextValue = {
     // Dados do serviço
