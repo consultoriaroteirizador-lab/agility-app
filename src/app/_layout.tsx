@@ -19,6 +19,7 @@ import { useCheckVersion } from '@/domain/mobileVersion/useCase';
 import { useLoadFonts, useInvalidQueryLogout } from '@/hooks';
 import { goHomeScreen, goLoginScreen, goRegisterAllowsBiometricScreen, goUpdateVersionScreen } from '@/routes/routesService';
 import { NotificationProvider, useAuthCredentialsService } from '@/services';
+import { canUseBiometricToken } from '@/services/authCredentials/biometricToken';
 import { AuthCredentialsProvider } from '@/services/authCredentials/Providers/AuthCredentialsProvider';
 import { setupOnlineManager } from '@/services/network/onlineManagerSetup';
 import { tentarDeNovoSeCaiuARede } from '@/services/network/queryRetry';
@@ -31,7 +32,7 @@ import { theme } from '@/theme';
 setupOnlineManager();
 
 
-function InitialLayout() {
+export function InitialLayout() {
   const { isLoading: isLoadingAuthStart, authCredentials, userCredentialsCurrent } = useAuthCredentialsService();
   const { checkVersion } = useCheckVersion();
   const [forceUpdate, setForceUpdate] = useState(false);
@@ -118,15 +119,17 @@ function InitialLayout() {
         goUpdateVersionScreen()
         return
       } else if (authCredentials) {
-        // Navegar baseado no estado da biometria
-        // Se userCredentialsCurrent existe E allowsBiometrics não é undefined → já decidiu sobre biometria
-        if (userCredentialsCurrent && userCredentialsCurrent.allowsBiometrics !== undefined) {
+        // Pergunta da biometria: a conta ainda não decidiu (ou é o primeiro login) E o aparelho tem biometria forte
+        // cadastrada (a mesma checagem do login pela digital; na web dá false). Sem ela nada é gravado na conta: se o
+        // motorista cadastrar a digital depois, a pergunta aparece no próximo login. A checagem é síncrona, então
+        // nenhuma tela aparece e troca no meio.
+        const aindaNaoDecidiu = !userCredentialsCurrent || userCredentialsCurrent.allowsBiometrics === undefined;
+        if (aindaNaoDecidiu && canUseBiometricToken()) {
+          goRegisterAllowsBiometricScreen()
+        } else if (!jaEstaNasAbas) {
           // Aberto já numa tela das abas (link direto, notificação): ficar nela. O replace para a
           // home trocava a tela pedida pela lista de rotas.
-          if (!jaEstaNasAbas) goHomeScreen()
-        } else {
-          // Primeiro login (sem userCredentialsCurrent) OU ainda não decidiu sobre biometria
-          goRegisterAllowsBiometricScreen()
+          goHomeScreen()
         }
       } else {
         goLoginScreen()
