@@ -1,4 +1,3 @@
-import { useEffect } from 'react';
 import { Image } from 'react-native';
 
 import { Box, Text, TouchableOpacityBox } from '@/components';
@@ -38,19 +37,6 @@ export function MessageItem({ item, prevItem, isOwnMessage, peerReadAt, peerDeli
   // Só URL http(s) do servidor abre. URI local (bolha ainda enviando) e chave do storage não.
   const canOpenAttachment = isRemoteUrl(msg.attachmentUrl);
 
-  // Debug log para anexos
-  useEffect(() => {
-    if (hasAttachment) {
-      console.log('[MessageItem] Renderizando mensagem com anexo:', {
-        messageId: msg.id,
-        attachmentUrl: msg.attachmentUrl?.substring(0, 100),
-        attachmentType: msg.attachmentType,
-        isImage,
-        hasExtension: msg.attachmentUrl ? IMAGE_EXTENSION_REGEX.test(msg.attachmentUrl) : false,
-      });
-    }
-  }, [hasAttachment, msg.attachmentUrl, msg.attachmentType, isImage, msg.id]);
-
   return (
     <Box
       mb={isLast ? 'y0' : 'y8'}
@@ -85,15 +71,6 @@ export function MessageItem({ item, prevItem, isOwnMessage, peerReadAt, peerDeli
               source={{ uri: msg.attachmentUrl }}
               style={{ width: 200, height: 150, borderRadius: 8 }}
               resizeMode="cover"
-              onLoadStart={() => console.log('[MessageItem] Iniciando carregamento da imagem:', msg.attachmentUrl?.substring(0, 100))}
-              onLoad={({ nativeEvent }) => console.log('[MessageItem] Imagem carregada:', {
-                width: nativeEvent.source.width,
-                height: nativeEvent.source.height,
-              })}
-              onError={(e) => console.error('[MessageItem] Erro ao carregar imagem:', {
-                error: e.nativeEvent.error,
-                attachmentUrl: msg.attachmentUrl,
-              })}
             />
           </Box>
         )}
