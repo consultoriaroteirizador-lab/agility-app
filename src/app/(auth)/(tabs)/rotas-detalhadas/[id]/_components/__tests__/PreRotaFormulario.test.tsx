@@ -1,9 +1,21 @@
+/**
+ * Formulário pré-rota. Camada HTTP (ver `test/README.md`): os hooks de rota, de formulário e de resposta, os
+ * services, as APIs e os interceptors do `apiConfig` são os reais; o servidor é o `setupFakeApi`. Os testes conferem
+ * o que vai para o servidor (`POST /form-group-answers` com o `clientActionId`, `PATCH /routings/:id/start`) e a
+ * ordem das duas chamadas.
+ *
+ * Continuam mockados: a casca visual (`@/components`, que arrasta WebView e GPS pelo barrel, e o campo de pergunta,
+ * capturado para o teste digitar), o router, o toast e a fila offline (`useQueueRouteAction`, que grava em disco).
+ */
 import React from 'react';
 
-import { onlineManager, QueryClient } from '@tanstack/react-query';
-import TestRenderer, { act } from 'react-test-renderer';
+import { onlineManager, type QueryClient } from '@tanstack/react-query';
+import { act } from 'react-test-renderer';
 
+import { KEY_FORM_GROUPS, KEY_ROUTINGS } from '@/domain/queryKeys';
 import { settleRouteAction, trackPendingRouteAction } from '@/services/offline/localProjection';
+import { fail, networkError, ok, setupFakeApi } from '@test/http/fakeApi';
+import { createTestQueryClient, flush, renderWithProviders } from '@test/render';
 
 import { PreRotaFormulario } from '../PreRotaFormulario';
 
@@ -35,116 +47,138 @@ jest.mock('expo-router', () => ({ useRouter: () => ({ back: mockBack }) }));
 const mockShowToast = jest.fn();
 jest.mock('@/services/Toast/useToast', () => ({ useToastService: () => ({ showToast: mockShowToast }) }));
 
-let mockRouting: any;
-jest.mock('@/domain/agility/routing/useCase/useFindOneRouting', () => ({
-    useFindOneRouting: () => ({ routing: mockRouting, isLoading: false }),
-}));
-const mockStart = jest.fn();
-let startOptions: any;
-jest.mock('@/domain/agility/routing/useCase/useStartRouting', () => ({
-    useStartRouting: (opts: any) => {
-        startOptions = opts;
-        return { startRouting: mockStart, isLoading: false };
-    },
-}));
+// O uuid do expo-crypto vem vazio do mock nativo do jest-expo.
+let mockUuidSeq = 0;
+jest.mock('expo-crypto', () => ({ randomUUID: () => `uuid-${++mockUuidSeq}` }));
+
+const mockQueue = jest.fn();
+jest.mock('@/services/offline/useQueueRouteAction', () => ({ useQueueRouteAction: () => mockQueue }));
+
 const FORM_GROUP = {
     id: 'fg-1',
     name: 'Saída',
     forms: [{ id: 'f-1', formGroupId: 'fg-1', title: 'A', questions: [{ id: 'q-1', formId: 'f-1', text: 'Pneus?', responseType: 'TEXT', options: null }] }],
 };
-let mockFormGroup: typeof FORM_GROUP | null = FORM_GROUP;
-jest.mock('@/domain/agility/form-group/useCase/useFindFormGroup', () => ({
-    useFindFormGroup: () => ({ formGroup: mockFormGroup, isLoading: false }),
-}));
-// O uuid do expo-crypto vem vazio do mock nativo do jest-expo.
-let mockUuidSeq = 0;
-jest.mock('expo-crypto', () => ({ randomUUID: () => `uuid-${++mockUuidSeq}` }));
-const mockCreateAnswer = jest.fn();
-jest.mock('@/domain/agility/form-group-answer/useCase/useCreateFormGroupAnswer', () => ({
-    useCreateFormGroupAnswer: () => ({ createFormGroupAnswer: mockCreateAnswer, isLoading: false }),
-}));
+const ROTA_PENDENTE = { id: 'r-1', preRouteForm: { formGroupId: 'fg-1', formGroupName: 'Saída', status: 'PENDING' } };
+const ROTA_LIBERADA = { id: 'r-1', preRouteForm: { formGroupId: 'fg-1', formGroupName: 'Saída', status: 'WAIVED' } };
 
-const mockQueue = jest.fn();
-jest.mock('@/services/offline/useQueueRouteAction', () => ({ useQueueRouteAction: () => mockQueue }));
+const ROTA = '/routings/:id';
+const FORMULARIO = '/form-groups/:id';
+const RESPOSTA = '/form-group-answers';
+const INICIO = '/routings/:id/start';
 
-const render = () => {
-    let tree!: TestRenderer.ReactTestRenderer;
-    act(() => {
-        tree = TestRenderer.create(<PreRotaFormulario routeId="r-1" />);
-    });
-    return tree;
+const http = setupFakeApi();
+let queryClient: QueryClient;
+
+/** O que foi ao servidor além das leituras, na ordem. */
+const escritas = () => http.calls.filter((c) => c.method !== 'GET').map((c) => `${c.method} ${c.path}`);
+
+/** Rota e formulário já no aparelho (a pré-carga), como o app tem depois de abrir a rota com rede. */
+function preCarregar({ formulario = true }: { formulario?: boolean } = {}) {
+    queryClient.setQueryData([KEY_ROUTINGS, 'r-1'], { success: true, result: ROTA_PENDENTE });
+    if (formulario) queryClient.setQueryData([KEY_FORM_GROUPS, 'fg-1'], { success: true, result: FORM_GROUP });
+}
+
+const render = async () => {
+    const r = await renderWithProviders(<PreRotaFormulario routeId="r-1" />, { queryClient });
+    await flush();
+    return r;
 };
 
 beforeEach(() => {
     jest.clearAllMocks();
     mockButtons = {};
     mockInputs = {};
-    mockFormGroup = FORM_GROUP;
-    mockRouting = { id: 'r-1', preRouteForm: { formGroupId: 'fg-1', formGroupName: 'Saída', status: 'PENDING' } };
-    mockCreateAnswer.mockResolvedValue({});
+    queryClient = createTestQueryClient();
+    http.on('GET', ROTA, ok(ROTA_PENDENTE));
+    http.on('GET', FORMULARIO, ok(FORM_GROUP));
+    http.on('POST', RESPOSTA, ok({ id: 'resposta-1' }, 201));
+    http.on('PATCH', INICIO, ok({ id: 'r-1', status: 'IN_PROGRESS' }));
     mockQueue.mockResolvedValue(undefined);
 });
 
 afterEach(() => onlineManager.setOnline(true));
 
 describe('PreRotaFormulario (item 14)', () => {
-    it('obrigatória vazia trava o envio', () => {
-        render();
+    it('obrigatória vazia trava o envio', async () => {
+        await render();
         expect(mockButtons['Enviar e iniciar rota'].disabled).toBe(true);
     });
 
     it('enviar grava a resposta com ROUTING e depois inicia a rota', async () => {
-        render();
+        await render();
         act(() => mockInputs['q-1']('q-1', 'Sim'));
 
         await act(async () => {
             mockButtons['Enviar e iniciar rota'].onPress();
         });
+        await flush();
 
-        expect(mockCreateAnswer).toHaveBeenCalledWith(
-            expect.objectContaining({
-                formGroupId: 'fg-1',
-                entityType: 'ROUTING',
-                entityId: 'r-1',
-                formAnswers: [{ formId: 'f-1', answers: [{ questionId: 'q-1', value: 'Sim' }] }],
-            }),
-        );
-        expect(mockStart).toHaveBeenCalledWith('r-1');
-        expect(mockCreateAnswer.mock.invocationCallOrder[0]).toBeLessThan(mockStart.mock.invocationCallOrder[0]);
+        // A ordem importa: a rota só inicia depois de o servidor gravar a resposta.
+        expect(escritas()).toEqual(['POST /form-group-answers', 'PATCH /routings/r-1/start']);
+        expect(http.lastCall('POST', RESPOSTA)?.body).toEqual({
+            formGroupId: 'fg-1',
+            respondedAt: expect.any(String),
+            entityType: 'ROUTING',
+            entityId: 'r-1',
+            formAnswers: [{ formId: 'f-1', answers: [{ questionId: 'q-1', value: 'Sim' }] }],
+            clientActionId: expect.any(String),
+        });
     });
 
     it('falha ao gravar não inicia e avisa', async () => {
-        mockCreateAnswer.mockRejectedValue(new Error('rede'));
-        render();
+        http.on('POST', RESPOSTA, fail(500, 'INTERNAL_ERROR', 'Erro interno'));
+        await render();
         act(() => mockInputs['q-1']('q-1', 'Sim'));
 
         await act(async () => {
             mockButtons['Enviar e iniciar rota'].onPress();
         });
+        await flush();
 
-        expect(mockStart).not.toHaveBeenCalled();
+        expect(escritas()).toEqual(['POST /form-group-answers']);
         expect(mockShowToast).toHaveBeenCalledWith(expect.objectContaining({ type: 'error' }));
+        expect(mockQueue).not.toHaveBeenCalled();
     });
 
-    it('rota iniciada volta para a tela da rota', () => {
-        render();
-        act(() => startOptions.onSuccess());
+    it('rota iniciada volta para a tela da rota', async () => {
+        http.on('GET', ROTA, ok(ROTA_LIBERADA));
+        await render();
+
+        await act(async () => mockButtons['Iniciar rota'].onPress());
+        await flush();
+
         expect(mockBack).toHaveBeenCalled();
     });
 
-    it('já liberada pela central oferece iniciar direto, sem formulário', () => {
-        mockRouting = { id: 'r-1', preRouteForm: { formGroupId: 'fg-1', formGroupName: 'Saída', status: 'WAIVED' } };
-        render();
+    it('servidor recusa o início: não volta e avisa', async () => {
+        http.on('GET', ROTA, ok(ROTA_LIBERADA));
+        http.on('PATCH', INICIO, fail(409, 'ROUTING_ALREADY_STARTED', 'Rota já iniciada'));
+        await render();
+
+        await act(async () => mockButtons['Iniciar rota'].onPress());
+        await flush();
+
+        expect(mockBack).not.toHaveBeenCalled();
+        expect(mockQueue).not.toHaveBeenCalled();
+        expect(mockShowToast).toHaveBeenCalledWith({ message: 'Não foi possível iniciar a rota. Tente novamente.', type: 'error' });
+    });
+
+    it('já liberada pela central oferece iniciar direto, sem formulário', async () => {
+        http.on('GET', ROTA, ok(ROTA_LIBERADA));
+        await render();
 
         expect(mockButtons['Enviar e iniciar rota']).toBeUndefined();
-        act(() => mockButtons['Iniciar rota'].onPress());
-        expect(mockStart).toHaveBeenCalledWith('r-1');
-        expect(mockCreateAnswer).not.toHaveBeenCalled();
+        await act(async () => mockButtons['Iniciar rota'].onPress());
+        await flush();
+
+        expect(escritas()).toEqual(['PATCH /routings/r-1/start']);
+        // Liberada, o formulário nem é buscado.
+        expect(http.callsTo('GET', FORMULARIO)).toEqual([]);
     });
 });
 
 describe('PreRotaFormulario sem rede (Task 11)', () => {
-    const ERRO_DE_REDE = { success: false, error: { message: 'Sem conexão', code: 'AU-000' } };
     const FORM_ANSWER = {
         id: expect.any(String),
         kind: 'FORM_ANSWER',
@@ -161,61 +195,58 @@ describe('PreRotaFormulario sem rede (Task 11)', () => {
     const ROUTING_START = { kind: 'ROUTING_START', routingId: 'r-1', payload: {}, occurredAt: expect.any(String) };
 
     const enviar = async () => {
-        render();
+        await render();
         act(() => mockInputs['q-1']('q-1', 'Sim'));
         await act(async () => {
             await mockButtons['Enviar e iniciar rota'].onPress();
         });
+        await flush();
     };
 
     it('offline: a resposta e o início entram na fila em sequência (FORM_ANSWER, depois ROUTING_START) e volta', async () => {
+        preCarregar();
         onlineManager.setOnline(false);
 
         await enviar();
 
-        expect(mockCreateAnswer).not.toHaveBeenCalled();
-        expect(mockStart).not.toHaveBeenCalled();
+        expect(http.calls).toEqual([]);
         expect(mockQueue.mock.calls).toEqual([[FORM_ANSWER], [ROUTING_START]]);
         expect(mockBack).toHaveBeenCalled();
     });
 
     it('online, a resposta cai por rede: as duas vão para a fila e o início online não é tentado antes da resposta', async () => {
-        mockCreateAnswer.mockRejectedValue(ERRO_DE_REDE);
+        http.on('POST', RESPOSTA, networkError());
 
         await enviar();
 
-        expect(mockStart).not.toHaveBeenCalled();
+        expect(escritas()).toEqual(['POST /form-group-answers']);
         expect(mockQueue.mock.calls).toEqual([[FORM_ANSWER], [ROUTING_START]]);
         expect(mockShowToast).not.toHaveBeenCalled();
         expect(mockBack).toHaveBeenCalled();
-        // O servidor pode ter gravado antes de a resposta se perder: a fila repete com o MESMO id.
-        const enviado = mockCreateAnswer.mock.calls[0][0];
+        // O servidor pode ter gravado antes de a resposta se perder: a fila repete com o MESMO id que saiu no corpo.
+        const enviado = http.lastCall('POST', RESPOSTA)?.body as { clientActionId?: unknown };
         expect(typeof enviado.clientActionId).toBe('string');
         expect(mockQueue.mock.calls[0][0].id).toBe(enviado.clientActionId);
         expect(mockQueue.mock.calls[0][0].payload).not.toHaveProperty('clientActionId');
     });
 
     it('online com ação desta rota ainda na fila: resposta e início vão para a fila atrás dela, sem chamar a API', async () => {
-        const qc = new QueryClient();
-        trackPendingRouteAction(qc, 'fila-1', { kind: 'FORM_ANSWER', routingId: 'r-1' });
+        trackPendingRouteAction(queryClient, 'fila-1', { kind: 'FORM_ANSWER', routingId: 'r-1' });
         try {
             await enviar();
-            expect(mockCreateAnswer).not.toHaveBeenCalled();
-            expect(mockStart).not.toHaveBeenCalled();
+            expect(escritas()).toEqual([]);
             expect(mockQueue.mock.calls).toEqual([[FORM_ANSWER], [ROUTING_START]]);
         } finally {
-            settleRouteAction(qc, 'fila-1');
-            qc.clear();
+            settleRouteAction(queryClient, 'fila-1');
         }
     });
 
     it('online, a resposta grava e o início cai por rede: só o início vai para a fila', async () => {
-        mockStart.mockImplementation(() => startOptions.onError(ERRO_DE_REDE));
+        http.on('PATCH', INICIO, networkError());
 
         await enviar();
-        await act(async () => {});
 
-        expect(mockCreateAnswer).toHaveBeenCalled();
+        expect(escritas()).toEqual(['POST /form-group-answers', 'PATCH /routings/r-1/start']);
         expect(mockQueue.mock.calls).toEqual([[ROUTING_START]]);
         expect(mockShowToast).not.toHaveBeenCalled();
         expect(mockBack).toHaveBeenCalled();
@@ -223,40 +254,43 @@ describe('PreRotaFormulario sem rede (Task 11)', () => {
 });
 
 describe('PreRotaFormulario: formulário pendente que não está no aparelho', () => {
-    it('sem rede: avisa "Disponível só com internet." e não oferece iniciar a rota', () => {
+    it('sem rede: avisa "Disponível só com internet." e não oferece iniciar a rota', async () => {
+        preCarregar({ formulario: false });
         onlineManager.setOnline(false);
-        mockFormGroup = null;
-        const tree = render();
-        const texto = JSON.stringify(tree.toJSON());
+        const { text } = await render();
 
-        expect(texto).toContain('Disponível só com internet.');
-        expect(texto).not.toContain('já foi respondido');
+        expect(text()).toContain('Disponível só com internet.');
+        expect(text()).not.toContain('já foi respondido');
         expect(mockButtons['Iniciar rota']).toBeUndefined();
         expect(mockButtons['Enviar e iniciar rota']).toBeUndefined();
+        expect(http.calls).toEqual([]);
     });
 
-    it('sem rede com o formulário no aparelho (pré-carga): o formulário aparece', () => {
+    it('sem rede com o formulário no aparelho (pré-carga): o formulário aparece', async () => {
+        preCarregar();
         onlineManager.setOnline(false);
-        render();
+        await render();
         expect(mockButtons['Enviar e iniciar rota']).toBeDefined();
     });
 
-    it('a rede volta com a tela aberta: sai do aviso', () => {
+    it('a rede volta com a tela aberta: busca o formulário e sai do aviso', async () => {
+        preCarregar({ formulario: false });
         onlineManager.setOnline(false);
-        mockFormGroup = null;
-        const tree = render();
-        expect(JSON.stringify(tree.toJSON())).toContain('Disponível só com internet.');
+        const { text } = await render();
+        expect(text()).toContain('Disponível só com internet.');
 
-        mockFormGroup = FORM_GROUP;
         act(() => onlineManager.setOnline(true));
-        expect(JSON.stringify(tree.toJSON())).not.toContain('Disponível só com internet.');
+        await flush();
+
+        expect(http.callsTo('GET', FORMULARIO).map((c) => c.path)).toEqual(['/form-groups/fg-1']);
+        expect(text()).not.toContain('Disponível só com internet.');
         expect(mockButtons['Enviar e iniciar rota']).toBeDefined();
     });
 
-    it('com rede: o comportamento de hoje (mensagem de já respondido e "Iniciar rota")', () => {
-        mockFormGroup = null;
-        const tree = render();
-        expect(JSON.stringify(tree.toJSON())).toContain('já foi respondido');
+    it('com rede, formulário que o servidor não devolve: o comportamento de hoje (mensagem de já respondido e "Iniciar rota")', async () => {
+        http.on('GET', FORMULARIO, fail(404, 'NOT_FOUND', 'Formulário não encontrado'));
+        const { text } = await render();
+        expect(text()).toContain('já foi respondido');
         expect(mockButtons['Iniciar rota']).toBeDefined();
     });
 });
