@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
-import { FlatList, Image, Linking } from 'react-native';
+import { FlatList, Linking } from 'react-native';
 
 import { useQueryClient } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -48,6 +48,13 @@ import { useDisconnectedNotice } from '@/domain/agility/chat/useCase/useDisconne
 import { CHAT_OFFLINE_POLL_MS } from '@/domain/agility/chat/useCase/useGetChatMessages';
 import { supportUnreadKey } from '@/domain/agility/chat/useCase/useSupportUnreadCount';
 import { chatUploadErrorMessage } from '@/domain/agility/chat/utils/chatAttachmentMime';
+import {
+  apiErrorText,
+  buildChatFlatItems,
+  isOwnChatMessage,
+  typingIndicatorText as textoDeDigitacao,
+  type ChatFlatItem,
+} from '@/domain/agility/chat/utils/chatMessageDisplay';
 import { tituloDaConversa } from '@/domain/agility/chat/utils/chatSubject';
 import { generateTempId, isRemoteUrl, toChatMessage } from '@/domain/agility/chat/utils/messageUtils';
 import { useGetTicketByChatId, useResolveByRequester } from '@/domain/agility/ticket/useCase';
@@ -59,224 +66,10 @@ import { useToastService } from '@/services/Toast/useToast';
 import { measure } from '@/theme';
 
 import { EncerrarAtendimentoPrompt } from './_components/EncerrarAtendimentoPrompt';
+import { MessageItem } from './_components/MessageItem';
 import { textoAtendimentoEncerrado } from './_utils/atendimentoEncerrado';
 import { resolveChatBodyState } from './_utils/chatBodyState';
 import { chatParaEnviar } from './_utils/chatParaEnviar';
-
-// ─── Constants ────────────────────────────────────────────────────────────────
-
-const IMAGE_EXTENSION_REGEX = new RegExp('\\.(jpg|jpeg|png|gif|webp)$', 'i');
-
-// ─── Types ────────────────────────────────────────────────────────────────────
-
-type FlatItem =
-  | { type: 'date'; date: string }
-  | { type: 'message'; msg: ChatMessage; isLast: boolean };
-
-// ─── Helper functions ─────────────────────────────────────────────────────────
-
-function formatChatDate(date: Date | string): string {
-  const d = typeof date === 'string' ? new Date(date) : date;
-  const hoje = new Date();
-  const ontem = new Date(hoje);
-  ontem.setDate(ontem.getDate() - 1);
-
-  if (d.toDateString() === hoje.toDateString()) return 'Hoje';
-  if (d.toDateString() === ontem.toDateString()) return 'Ontem';
-
-  return d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' });
-}
-
-function formatChatTime(date: Date | string): string {
-  const d = typeof date === 'string' ? new Date(date) : date;
-  return d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
-}
-
-// ─── MessageItem component ────────────────────────────────────────────────────
-
-interface MessageItemProps {
-  item: Extract<FlatItem, { type: 'message' }>;
-  prevItem: FlatItem | undefined;
-  isOwnMessage: (msg: ChatMessage) => boolean;
-  peerReadAt: string | null;
-  peerDeliveredAt: string | null;
-  onOpenAttachment: (url: string) => void;
-}
-
-// Estado de entrega/leitura de uma mensagem própria (estilo WhatsApp)
-type ReadState = 'pending' | 'sent' | 'delivered' | 'read';
-
-function getReadState(
-  msg: ChatMessage,
-  peerReadAt: string | null,
-  peerDeliveredAt: string | null,
-): ReadState {
-  if (msg.id.startsWith('temp-')) return 'pending';
-
-  const createdMs = new Date(msg.createdAt).getTime();
-  const isRead =
-    !!msg.readAt ||
-    msg.status === MessageStatus.READ ||
-    (!!peerReadAt && createdMs <= new Date(peerReadAt).getTime());
-  if (isRead) return 'read';
-
-  const isDelivered =
-    !!msg.deliveredAt ||
-    msg.status === MessageStatus.DELIVERED ||
-    (!!peerDeliveredAt && createdMs <= new Date(peerDeliveredAt).getTime());
-  if (isDelivered) return 'delivered';
-
-  return 'sent';
-}
-
-function MessageItem({ item, prevItem, isOwnMessage, peerReadAt, peerDeliveredAt, onOpenAttachment }: MessageItemProps) {
-  const { msg, isLast } = item;
-  const prevMsg = prevItem?.type === 'message' ? prevItem.msg : null;
-  const isOwn = isOwnMessage(msg);
-  const isSameSender = prevMsg && prevMsg.senderId === msg.senderId;
-  const showSenderName = !isOwn && !isSameSender;
-  const hasAttachment = msg.attachmentUrl;
-  const isImage =
-    msg.attachmentType?.toLowerCase() === 'image' ||
-    (msg.attachmentUrl && IMAGE_EXTENSION_REGEX.test(msg.attachmentUrl));
-  const isOptimistic = msg.id.startsWith('temp-');
-  // Só URL http(s) do servidor abre. URI local (bolha ainda enviando) e chave do storage não.
-  const canOpenAttachment = isRemoteUrl(msg.attachmentUrl);
-
-  // Debug log para anexos
-  useEffect(() => {
-    if (hasAttachment) {
-      console.log('[MessageItem] Renderizando mensagem com anexo:', {
-        messageId: msg.id,
-        attachmentUrl: msg.attachmentUrl?.substring(0, 100),
-        attachmentType: msg.attachmentType,
-        isImage,
-        hasExtension: msg.attachmentUrl ? IMAGE_EXTENSION_REGEX.test(msg.attachmentUrl) : false,
-      });
-    }
-  }, [hasAttachment, msg.attachmentUrl, msg.attachmentType, isImage, msg.id]);
-
-  return (
-    <Box
-      mb={isLast ? 'y0' : 'y8'}
-      alignItems={isOwn ? 'flex-end' : 'flex-start'}
-    // ✅ UX: Não mostrar diferença visual para mensagens otimísticas
-    // O usuário não deve perceber demora - mensagem aparece como já enviada
-    >
-      {showSenderName && (
-        <Text preset="text12" color="gray500" mb="y4" ml="x12">
-          {String(msg.senderType).toUpperCase().includes('SUPPORT') ||
-            String(msg.senderType).toUpperCase().includes('COLLABORATOR')
-            ? 'Suporte'
-            : 'Voce'}
-        </Text>
-      )}
-
-      <Box
-        backgroundColor={isOwn ? 'primary100' : 'white'}
-        px="x16"
-        py="y12"
-        borderRadius="s16"
-        maxWidth="80%"
-        borderWidth={isOwn ? 0 : measure.m1}
-        borderColor="gray200"
-        shadowColor={isOwn ? 'primary100' : 'gray300'}
-        shadowOffset={{ width: 0, height: 1 }}
-        shadowOpacity={isOwn ? 0.3 : 0.1}
-        shadowRadius={2}
-        elevation={2}
-      >
-        {/* Anexo - Imagem */}
-        {hasAttachment && isImage && (
-          <Box mb="y8" borderRadius="s8" overflow="hidden" backgroundColor="gray100">
-            <Image
-              source={{ uri: msg.attachmentUrl }}
-              style={{ width: 200, height: 150, borderRadius: 8 }}
-              resizeMode="cover"
-              onLoadStart={() => console.log('[MessageItem] Iniciando carregamento da imagem:', msg.attachmentUrl?.substring(0, 100))}
-              onLoad={({ nativeEvent }) => console.log('[MessageItem] Imagem carregada:', {
-                width: nativeEvent.source.width,
-                height: nativeEvent.source.height,
-              })}
-              onError={(e) => console.error('[MessageItem] Erro ao carregar imagem:', {
-                error: e.nativeEvent.error,
-                attachmentUrl: msg.attachmentUrl,
-              })}
-            />
-          </Box>
-        )}
-
-        {/* Anexo - Documento */}
-        {hasAttachment && !isImage && (
-          <TouchableOpacityBox
-            mb="y8"
-            backgroundColor={isOwn ? 'primary80' : 'gray100'}
-            borderRadius="s8"
-            px="x12"
-            py="y8"
-            flexDirection="row"
-            alignItems="center"
-            gap="x8"
-            disabled={!canOpenAttachment}
-            onPress={() => {
-              if (msg.attachmentUrl) onOpenAttachment(msg.attachmentUrl);
-            }}
-            accessibilityRole="link"
-            accessibilityLabel={msg.attachmentName ? `Abrir anexo ${msg.attachmentName}` : 'Abrir anexo'}
-            opacity={canOpenAttachment ? 1 : 0.6}
-          >
-            <Text preset="text20">📄</Text>
-            <Text
-              preset="text13"
-              color={isOwn ? 'white' : 'primary100'}
-              fontWeightPreset='semibold'
-              numberOfLines={1}
-              ellipsizeMode="middle"
-              flexShrink={1}
-            >
-              {msg.attachmentName || 'Ver anexo'}
-            </Text>
-          </TouchableOpacityBox>
-        )}
-
-        {/* Texto da mensagem */}
-        {msg.content && (
-          <Text preset="text14" color={isOwn ? 'white' : 'colorTextPrimary'}>
-            {msg.content}
-          </Text>
-        )}
-
-        {/* Hora e status */}
-        <Box
-          flexDirection="row"
-          alignItems="center"
-          justifyContent="flex-end"
-          gap="x4"
-          mt="y4"
-        >
-          {/* ✅ UX: Removido "Enviando..." - mensagem aparece como já enviada */}
-          <Text preset="text12" color={isOwn ? 'white' : 'gray500'} textAlign="right">
-            {formatChatTime(msg.createdAt)}
-          </Text>
-          {/* Status de entrega/leitura (apenas nas próprias mensagens) */}
-          {isOwn && (() => {
-            const readState = getReadState(msg, peerReadAt, peerDeliveredAt);
-            // ✓ = enviada/pendente; ✓✓ = entregue/lida; cor wazeBlue (ciano) = lida
-            const isDouble = readState === 'delivered' || readState === 'read';
-            const tickColor = readState === 'read' ? 'wazeBlue' : 'whiteTransparent';
-            return (
-              <Text preset="text12" color={tickColor} fontWeightPreset="bold">
-                {isDouble ? '✓✓' : '✓'}
-              </Text>
-            );
-          })()}
-        </Box>
-      </Box>
-    </Box>
-  );
-}
-
-// ─── Main component ───────────────────────────────────────────────────────────
 
 export default function SuporteChatPage() {
   const { id, returnTo, assunto, servico } = useLocalSearchParams<{
@@ -290,7 +83,7 @@ export default function SuporteChatPage() {
   const chatId = id && !rascunho ? String(id) : undefined;
   const router = useRouter();
 
-  const { userAuth, authCredentials } = useAuthCredentialsService();
+  const { userAuth } = useAuthCredentialsService();
   const { showToast } = useToastService();
   const queryClient = useQueryClient();
   const handleOpenAttachment = useCallback(
@@ -344,26 +137,7 @@ export default function SuporteChatPage() {
     [chatId, convertedApiMessages, wsMessages, optimisticMessagesForChat]
   );
 
-  const flatData = useMemo<FlatItem[]>(() => {
-    const result: FlatItem[] = [];
-
-    messages.forEach((msg, index) => {
-      const date = formatChatDate(msg.createdAt);
-      const prevMsg = messages[index - 1];
-      const prevDate = prevMsg ? formatChatDate(prevMsg.createdAt) : null;
-
-      if (date !== prevDate) {
-        result.push({ type: 'date', date });
-      }
-
-      const nextMsg = messages[index + 1];
-      const isLast = !nextMsg || formatChatDate(nextMsg.createdAt) !== date;
-
-      result.push({ type: 'message', msg, isLast });
-    });
-
-    return result;
-  }, [messages]);
+  const flatData = useMemo<ChatFlatItem[]>(() => buildChatFlatItems(messages), [messages]);
 
   const { mutateAsync: postMessage, isPending: isSending } = usePostMessage();
   // Sem onError aqui: o aviso de falha sai uma vez só, pelo resultado da fila.
@@ -489,8 +263,7 @@ export default function SuporteChatPage() {
         onError: (error) => {
           // Mesmo caminho de `handleSendFailure`: a mensagem do backend vem em
           // `response.data.message` e pode ser array (ValidationPipe).
-          const raw = (error as any)?.response?.data?.message ?? (error as any)?.message ?? '';
-          const texto = Array.isArray(raw) ? raw.join(' ') : String(raw);
+          const texto = apiErrorText(error);
           setErroEncerrar(texto.trim() || 'Não foi possível encerrar agora. Tente de novo.');
         },
       },
@@ -545,8 +318,7 @@ export default function SuporteChatPage() {
   // recebido o chat_closed em tempo real.
   const handleSendFailure = useCallback(
     (error: unknown, fallbackMsg = 'Não foi possível enviar a mensagem') => {
-      const raw = (error as any)?.response?.data?.message ?? (error as any)?.message ?? '';
-      const text = Array.isArray(raw) ? raw.join(' ') : String(raw);
+      const text = apiErrorText(error);
       if (/encerrad|fechad|closed/i.test(text)) {
         markClosedLocally();
         // Não diz quem encerrou: o envio recusado não informa, e o banner abaixo já diz.
@@ -713,23 +485,12 @@ export default function SuporteChatPage() {
   );
 
   const isOwnMessage = useCallback(
-    (msg: ChatMessage) => {
-      // 1) servidor envia senderId interno + senderKeycloakUserId → casa com o keycloak do usuário
-      if (msg.senderKeycloakUserId && userAuth?.id && String(msg.senderKeycloakUserId) === String(userAuth.id)) {
-        return true;
-      }
-      // 2) otimística guarda o keycloak em senderId (== currentUserSenderId)
-      if (currentUserSenderId && msg.senderId && String(msg.senderId) === String(currentUserSenderId)) {
-        return true;
-      }
-      // 3) fallback: é o app do motorista, então toda msg do tipo DRIVER é própria
-      return String(msg.senderType).toUpperCase().includes('DRIVER');
-    },
+    (msg: ChatMessage) => isOwnChatMessage(msg, userAuth?.id, currentUserSenderId),
     [currentUserSenderId, userAuth?.id],
   );
 
   const renderItem = useCallback(
-    ({ item, index }: { item: FlatItem; index: number }) => {
+    ({ item, index }: { item: ChatFlatItem; index: number }) => {
       if (item.type === 'date') {
         return (
           <Box alignItems="center" mb="y12" mt="y16">
@@ -757,7 +518,7 @@ export default function SuporteChatPage() {
   );
 
   const keyExtractor = useCallback(
-    (item: FlatItem, index: number) =>
+    (item: ChatFlatItem, index: number) =>
       item.type === 'date'
         ? `date-${item.date}-${index}`
         : `msg-${item.msg.id}-${index}`,
@@ -778,12 +539,7 @@ export default function SuporteChatPage() {
           ? 'Online'
           : 'Offline';
 
-  const typingIndicatorText =
-    typingUsers.length > 0
-      ? typingUsers.length === 1
-        ? 'Digitando...'
-        : `${typingUsers.length} pessoas digitando...`
-      : null;
+  const typingIndicatorText = textoDeDigitacao(typingUsers.length);
 
   const bodyState = resolveChatBodyState({
     isLoading: isLoadingMessages,
