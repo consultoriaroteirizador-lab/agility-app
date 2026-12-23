@@ -104,6 +104,8 @@ yarn web:smoke      # app no navegador, contra o dev (ver web-smoke/README.md)
 - **CI** (`.github/workflows/ci.yml`): lint, typecheck e testes em cada PR e push na `main`.
 - **pre-commit** (husky): lint.
 - Testes ficam ao lado do código, em `__tests__/`.
+- Estratégia de testes (domínio puro, servidor HTTP falso, caracterização de tela), quando mockar e os helpers:
+  [`test/README.md`](test/README.md).
 
 ## Build e publicação
 
