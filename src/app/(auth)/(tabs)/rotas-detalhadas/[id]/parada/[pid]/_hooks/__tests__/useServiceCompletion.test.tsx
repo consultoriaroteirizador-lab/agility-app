@@ -8,24 +8,20 @@
  * quanto por `useServiceUpload`, que ele chama por baixo) e roda o hook fora
  * de uma tela de verdade.
  *
- * `useServiceCompletion` tambem chama `useCompleteServiceWithDetails` e
- * `useQueryClient` (react-query). `useQueryClient` exige um `QueryClient` no
- * contexto para nao lancar no render — por isso o `Probe` roda dentro de um
- * `QueryClientProvider`, mesmo sem nenhuma chamada de rede disparada por estes
- * testes (so lemos `canFinalize`/`missing`, nunca chamamos `handleFinalizar`).
+ * Camada HTTP (ver `test/README.md`): `useCompleteServiceWithDetails` (com o
+ * `useMutationService` por baixo), o service, a API e os interceptors do `apiConfig`
+ * sao os reais. O servidor e o `setupFakeApi`: os testes do payload conferem o corpo
+ * do `POST /services/:id/completion-details` que saiu, e as recusas chegam como
+ * resposta HTTP (400/409) ou como queda de rede, passando pelo `baseResponseAdapter`.
  *
- * `useCompleteServiceWithDetails` e importado do barrel
- * `@/domain/agility/service/useCase`, que TAMBEM reexporta
- * `useFindServicesByRoutingId` — esse puxa, em cascata,
- * `occurrenceReasonsStorage` -> `storage.ts` -> `@react-native-async-storage/
- * async-storage`, cujo modulo nativo nao existe no ambiente jest deste projeto
- * (falha com "[@RNC/AsyncStorage]: NativeModule: AsyncStorage is null", sem
- * relacao nenhuma com o hook sob teste). A saida foi mockar o barrel inteiro,
- * devolvendo so o hook que `useServiceCompletion` de fato usa.
+ * Continuam mockados: `useParada` (o contexto da tela, ver acima), a subida de
+ * fotos e assinatura (`serviceUploadUtils`, que usa arquivo do aparelho e URL
+ * pre-assinada), a fila offline (`enqueueRouteAction`, que grava em disco), o GPS,
+ * o toast e o modal de erro (superficies de UI que os testes espionam).
  */
 import React from 'react';
 
-import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { onlineManager, type QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import TestRenderer, { act } from 'react-test-renderer';
 
 import type { CompletionRequirements, FlowCompletionRequirements } from '@/domain/agility/company/completionRequirements';
@@ -33,6 +29,8 @@ import { resolveCompletionRequirements } from '@/domain/agility/company/completi
 import { KEY_FINANCE, KEY_WALLET } from '@/domain/queryKeys';
 import { settleRouteAction, trackPendingRouteAction } from '@/services/offline/localProjection';
 import { subscribeOutboxDrainRequests } from '@/services/outbox/outboxEvents';
+import { fail, networkError, ok, setupFakeApi } from '@test/http/fakeApi';
+import { createTestQueryClient } from '@test/render';
 
 import { useParada } from '../../_context/ParadaContext';
 import { useServiceCompletion } from '../useServiceCompletion';
@@ -41,26 +39,15 @@ jest.mock('../../_context/ParadaContext', () => ({
     useParada: jest.fn(),
 }));
 
-// Nomeado com prefixo "mock" (exigencia do jest para ser referenciado dentro do
-// factory abaixo) — e o unico jeito de espionar o payload que `handleFinalizar`
-// manda para a API sem bater em rede de verdade.
-const mockCompleteServiceWithDetailsAsync = jest.fn();
-
-// O hook de mutação é o REAL (com o `useMutationService` por baixo): a recusa do back passa
-// pelo `onError` dele, e só assim dá para provar que a frase aparece numa superfície só
-// (achado 4 da revisão final). A rede é o `serviceService`, que repassa ao mock no
-// formato `{ id, details }` que os testes abaixo já conferem. Sem valor configurado, responde
-// o envelope de sucesso (o `onSuccess` do `useMutationService` lê `data.message`).
-jest.mock('@/domain/agility/service/serviceService', () => ({
-    serviceService: {
-        completeWithDetails: async (id: string, details: unknown) =>
-            (await mockCompleteServiceWithDetailsAsync({ id, details })) ?? { success: true, result: {} },
-    },
-}));
-jest.mock('@/domain/agility/service/useCase', () => ({
-    useCompleteServiceWithDetails: jest.requireActual('@/domain/agility/service/useCase/useCompleteServiceWithDetails')
-        .useCompleteServiceWithDetails,
-}));
+// O servidor falso. Sem rota configurada no teste, a conclusão responde o envelope de
+// sucesso (o `onSuccess` do `useMutationService` lê `data.message`).
+const http = setupFakeApi();
+const COMPLETION = '/services/:id/completion-details';
+beforeEach(() => {
+    http.on('POST', COMPLETION, ok({}));
+});
+/** As conclusões que chegaram ao servidor, como `{ id, details }`: o id vem do path, `details` é o corpo. */
+const conclusoes = () => http.callsTo('POST', COMPLETION).map((c) => ({ id: c.pathParams.id, details: c.body as any }));
 
 const mockOpenModal = jest.fn();
 jest.mock('@/services/modalError/useModalErrorService', () => ({ useModalErrorService: () => ({ openModal: mockOpenModal }) }));
@@ -189,7 +176,7 @@ function makeParadaContext(overrides: ParadaOverrides = {}) {
 }
 
 /** Roda o hook fora de uma tela de verdade, capturando o resultado do render. */
-function runHook(serviceType: Parameters<typeof useServiceCompletion>[0], queryClient = new QueryClient()) {
+function runHook(serviceType: Parameters<typeof useServiceCompletion>[0], queryClient = createTestQueryClient()) {
     let captured: ReturnType<typeof useServiceCompletion> | undefined;
     function Probe() {
         captured = useServiceCompletion(serviceType);
@@ -209,7 +196,6 @@ function runHook(serviceType: Parameters<typeof useServiceCompletion>[0], queryC
 describe('useServiceCompletion — regra unica de conclusao', () => {
     afterEach(() => {
         mockedUseParada.mockReset();
-        mockCompleteServiceWithDetailsAsync.mockReset();
         mockShowToast.mockReset();
         mockOpenModal.mockReset();
     });
@@ -387,7 +373,7 @@ describe('useServiceCompletion — regra unica de conclusao', () => {
                 await result.handleFinalizar();
             });
 
-            expect(mockCompleteServiceWithDetailsAsync).toHaveBeenCalledWith(
+            expect(conclusoes()).toContainEqual(
                 expect.objectContaining({
                     details: expect.objectContaining({
                         receivedBy: 'Elaine Rocha',
@@ -421,7 +407,7 @@ describe('useServiceCompletion — regra unica de conclusao', () => {
                 await result.handleFinalizar();
             });
 
-            const [payloadArg] = mockCompleteServiceWithDetailsAsync.mock.calls[0];
+            const [payloadArg] = conclusoes();
             expect(payloadArg.details).toEqual(
                 expect.objectContaining({
                     receivedByDocumentType: 'RG',
@@ -447,7 +433,7 @@ describe('useServiceCompletion — regra unica de conclusao', () => {
                 await result.handleFinalizar();
             });
 
-            const [payloadArg] = mockCompleteServiceWithDetailsAsync.mock.calls[0];
+            const [payloadArg] = conclusoes();
             expect(payloadArg.details).not.toHaveProperty('receivedByDocument');
             expect(payloadArg.details).not.toHaveProperty('receivedByDocumentType');
         });
@@ -478,7 +464,7 @@ describe('useServiceCompletion — regra unica de conclusao', () => {
                 await result.handleFinalizar();
             });
 
-            const [payloadArg] = mockCompleteServiceWithDetailsAsync.mock.calls[0];
+            const [payloadArg] = conclusoes();
             expect(payloadArg.details).not.toHaveProperty('receivedByRelationCode');
             expect(payloadArg.details).not.toHaveProperty('receivedByRelationLabel');
         });
@@ -511,7 +497,7 @@ describe('useServiceCompletion — regra unica de conclusao', () => {
                 await result.handleFinalizar();
             });
 
-            const [payloadArg] = mockCompleteServiceWithDetailsAsync.mock.calls[0];
+            const [payloadArg] = conclusoes();
             expect(payloadArg.details.pickupCompletion).toEqual(
                 expect.objectContaining({
                     receivedBy: 'Joao Estoquista',
@@ -543,7 +529,7 @@ describe('useServiceCompletion — regra unica de conclusao', () => {
                 await result.handleFinalizar();
             });
 
-            const [payloadArg] = mockCompleteServiceWithDetailsAsync.mock.calls[0];
+            const [payloadArg] = conclusoes();
             expect(payloadArg.details.pickupCompletion).not.toHaveProperty('receivedByDocument');
             expect(payloadArg.details.pickupCompletion).not.toHaveProperty('receivedByRelationCode');
         });
@@ -570,7 +556,7 @@ describe('useServiceCompletion — regra unica de conclusao', () => {
                 await result.handleFinalizar();
             });
 
-            const [payloadArg] = mockCompleteServiceWithDetailsAsync.mock.calls[0];
+            const [payloadArg] = conclusoes();
             expect(payloadArg.details.pickupCompletion).not.toHaveProperty('receivedByRelationCode');
             expect(payloadArg.details.pickupCompletion).not.toHaveProperty('receivedByRelationLabel');
         });
@@ -600,7 +586,7 @@ describe('useServiceCompletion — regra unica de conclusao', () => {
                 await result.handleFinalizar();
             });
 
-            expect(mockCompleteServiceWithDetailsAsync).toHaveBeenCalledWith(
+            expect(conclusoes()).toContainEqual(
                 expect.objectContaining({
                     id: 'service-1',
                     details: expect.objectContaining({ receivedValue: 123456, paymentMethod: 'CASH' }),
@@ -611,10 +597,7 @@ describe('useServiceCompletion — regra unica de conclusao', () => {
         it('back recusa a conclusão: o toast mostra a frase do back, não o genérico', async () => {
             const frase =
                 'Este pedido tem cobrança na entrega: conclua pela finalização com detalhes, informando o valor recebido e a forma de pagamento.';
-            mockCompleteServiceWithDetailsAsync.mockRejectedValue({
-                success: false,
-                error: { code: 'SERVICE_REQUIRES_PAYMENT_DETAILS', message: frase },
-            });
+            http.on('POST', COMPLETION, fail(400, 'SERVICE_REQUIRES_PAYMENT_DETAILS', frase));
             mockedUseParada.mockReturnValue(comCobranca());
             const result = runHook('entrega');
 
@@ -629,7 +612,7 @@ describe('useServiceCompletion — regra unica de conclusao', () => {
         // que o toast já mostra. Uma superfície só: o toast.
         it('back recusa a conclusão: a frase aparece uma vez só (toast), sem o modal de erro', async () => {
             const frase = 'receivedValue é obrigatório para pedido com cobrança.';
-            mockCompleteServiceWithDetailsAsync.mockRejectedValue({ success: false, error: { code: 'BAD_REQUEST', message: frase } });
+            http.on('POST', COMPLETION, fail(400, 'BAD_REQUEST', frase));
             mockedUseParada.mockReturnValue(comCobranca());
             const result = runHook('entrega');
 
@@ -645,7 +628,7 @@ describe('useServiceCompletion — regra unica de conclusao', () => {
 
     describe('invalidação de dinheiro na conclusão (Task F5)', () => {
         it('invalidateQueries invalida carteira e financeiro, além das chaves da parada/rota', () => {
-            const queryClient = new QueryClient();
+            const queryClient = createTestQueryClient();
             queryClient.setQueryData([KEY_WALLET, 'balance'], {});
             queryClient.setQueryData([KEY_FINANCE, 'payments', 'infinite', { startDate: '2026-09-01' }], {});
 
@@ -690,7 +673,7 @@ describe('useServiceCompletion — sem internet a conclusão vai para a fila (Ta
     let queryClient: QueryClient;
     beforeEach(() => {
         // Mutations como no app (`_layout.tsx`): sem rede falham na hora em vez de pausar.
-        queryClient = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity, retry: false }, mutations: { networkMode: 'always' } } });
+        queryClient = createTestQueryClient();
         queryClient.setQueryData(['services', 'service-1'], { result: SERVICE });
         mockEnqueue.mockResolvedValue(undefined);
         mockBase64ToTempFile.mockResolvedValue('file:///cache/assinatura.png');
@@ -701,7 +684,6 @@ describe('useServiceCompletion — sem internet a conclusão vai para a fila (Ta
         onlineManager.setOnline(true);
         queryClient.clear();
         mockedUseParada.mockReset();
-        mockCompleteServiceWithDetailsAsync.mockReset();
         mockShowToast.mockReset();
         mockEnqueue.mockReset();
         mockUploadPhotos.mockClear();
@@ -724,7 +706,7 @@ describe('useServiceCompletion — sem internet a conclusão vai para a fila (Ta
 
         await finalizar(ctx);
 
-        expect(mockCompleteServiceWithDetailsAsync).not.toHaveBeenCalled();
+        expect(conclusoes()).toEqual([]);
         expect(mockUploadPhotos).not.toHaveBeenCalled();
         expect(mockUploadSignature).not.toHaveBeenCalled();
         expect(mockEnqueue).toHaveBeenCalledTimes(1);
@@ -760,7 +742,7 @@ describe('useServiceCompletion — sem internet a conclusão vai para a fila (Ta
         try {
             const ctx = makeParadaContext({ ...COMPLETO, signature: 'services/assinatura.png' });
             await finalizar(ctx);
-            expect(mockCompleteServiceWithDetailsAsync).not.toHaveBeenCalled();
+            expect(conclusoes()).toEqual([]);
             expect(mockUploadPhotos).not.toHaveBeenCalled();
             expect(mockEnqueue).toHaveBeenCalledWith(
                 queryClient,
@@ -811,15 +793,15 @@ describe('useServiceCompletion — sem internet a conclusão vai para a fila (Ta
         await finalizar(ctx);
         expect(mockShowToast).toHaveBeenCalledWith({ message: 'Aguarde o upload das fotos terminar antes de finalizar.', type: 'error' });
         expect(mockEnqueue).not.toHaveBeenCalled();
-        expect(mockCompleteServiceWithDetailsAsync).not.toHaveBeenCalled();
+        expect(conclusoes()).toEqual([]);
     });
 
     it('a conclusão cai por rede depois do timeout: a hora do fato é a do toque em "Finalizar"', async () => {
         jest.useFakeTimers({ now: new Date('2026-12-16T12:00:00.000Z'), doNotFake: ['setTimeout', 'setImmediate', 'nextTick', 'queueMicrotask', 'setInterval'] });
         try {
-            mockCompleteServiceWithDetailsAsync.mockImplementation(async () => {
+            http.on('POST', COMPLETION, () => {
                 jest.setSystemTime(new Date('2026-12-16T12:01:00.000Z'));
-                throw { success: false, error: { message: 'Sem conexão', code: 'AU-000' } };
+                return networkError();
             });
             const ctx = makeParadaContext({ ...COMPLETO, signature: 'services/assinatura.png' });
             await finalizar(ctx);
@@ -834,12 +816,12 @@ describe('useServiceCompletion — sem internet a conclusão vai para a fila (Ta
     });
 
     it('online, mas a conclusão falha por rede: enfileira e segue como em sucesso, sem toast de erro', async () => {
-        mockCompleteServiceWithDetailsAsync.mockRejectedValue({ success: false, error: { message: 'Sem conexão', code: 'AU-000' } });
+        http.on('POST', COMPLETION, networkError());
         const ctx = makeParadaContext({ ...COMPLETO, signature: 'services/assinatura.png' });
 
         await finalizar(ctx);
 
-        expect(mockCompleteServiceWithDetailsAsync).toHaveBeenCalledTimes(1);
+        expect(conclusoes()).toHaveLength(1);
         expect(mockEnqueue).toHaveBeenCalledWith(
             queryClient,
             expect.objectContaining({
@@ -859,7 +841,7 @@ describe('useServiceCompletion — sem internet a conclusão vai para a fila (Ta
 
         await finalizar(ctx);
 
-        expect(mockCompleteServiceWithDetailsAsync).not.toHaveBeenCalled();
+        expect(conclusoes()).toEqual([]);
         expect(mockEnqueue).toHaveBeenCalledWith(
             queryClient,
             expect.objectContaining({
@@ -873,7 +855,7 @@ describe('useServiceCompletion — sem internet a conclusão vai para a fila (Ta
     });
 
     it('online, recusa do servidor (4xx): não enfileira e mostra a frase do back', async () => {
-        mockCompleteServiceWithDetailsAsync.mockRejectedValue({ success: false, error: { message: 'Pedido cancelado', code: 'X' }, response: { status: 409 } });
+        http.on('POST', COMPLETION, fail(409, 'X', 'Pedido cancelado'));
         const ctx = makeParadaContext({ ...COMPLETO, signature: 'services/assinatura.png' });
 
         await finalizar(ctx);
@@ -900,12 +882,12 @@ describe('useServiceCompletion — sem internet a conclusão vai para a fila (Ta
         const drenagem = jest.fn(() => settleRouteAction(queryClient, 'fila-1'));
         const parar = subscribeOutboxDrainRequests(drenagem);
         try {
-            mockCompleteServiceWithDetailsAsync.mockResolvedValue({});
+            http.on('POST', COMPLETION, ok({}));
             const service = { ...SERVICE, confirmationCode: { ...SERVICE.confirmationCode, allowOfflineCheck: false } };
             const ctx = makeParadaContext({ ...COMPLETO, service, signature: 'services/assinatura.png' });
             await finalizar(ctx);
             expect(drenagem).toHaveBeenCalledTimes(1);
-            expect(mockCompleteServiceWithDetailsAsync).toHaveBeenCalledWith(
+            expect(conclusoes()).toContainEqual(
                 expect.objectContaining({ id: 'service-1', details: expect.objectContaining({ deliveryCode: '57240' }) }),
             );
             expect(mockEnqueue).not.toHaveBeenCalled();
@@ -926,7 +908,7 @@ describe('useServiceCompletion — sem internet a conclusão vai para a fila (Ta
             const ctx = makeParadaContext({ ...COMPLETO, service, signature: 'services/assinatura.png' });
             await finalizar(ctx);
             expect(drenagem).toHaveBeenCalledTimes(1);
-            expect(mockCompleteServiceWithDetailsAsync).not.toHaveBeenCalled();
+            expect(conclusoes()).toEqual([]);
             expect(mockUploadPhotos).not.toHaveBeenCalled();
             expect(mockEnqueue).not.toHaveBeenCalled();
             expect(ctx.setShowSuccess).not.toHaveBeenCalled();
@@ -998,14 +980,14 @@ describe('useServiceCompletion — sem internet a conclusão vai para a fila (Ta
 
     it('TRANSFER, coleta offline e finalização online: sobe as fotos da coleta e elas entram em pickupCompletion.photoProof, na ordem', async () => {
         mockUploadPhotoUris.mockResolvedValue(['services/origem-1.jpg', 'services/origem-2.jpg']);
-        mockCompleteServiceWithDetailsAsync.mockResolvedValue({});
+        http.on('POST', COMPLETION, ok({}));
         const ctx = makeParadaContext(TRANSFER_COLETA_OFFLINE);
 
         await finalizar(ctx);
 
         expect(mockUploadPhotoUris).toHaveBeenCalledWith(['file://origem-1.jpg', 'file://origem-2.jpg'], 'service-1');
         expect(mockEnqueue).not.toHaveBeenCalled();
-        const details = mockCompleteServiceWithDetailsAsync.mock.calls[0][0].details;
+        const details = conclusoes()[0].details;
         expect(details.pickupCompletion.photoProof).toBe('services/origem-0.jpg,services/origem-1.jpg,services/origem-2.jpg');
         expect(ctx.setShowSuccess).toHaveBeenCalledWith(true);
     });
@@ -1016,7 +998,7 @@ describe('useServiceCompletion — sem internet a conclusão vai para a fila (Ta
 
         await finalizar(ctx);
 
-        expect(mockCompleteServiceWithDetailsAsync).not.toHaveBeenCalled();
+        expect(conclusoes()).toEqual([]);
         const input = mockEnqueue.mock.calls[0][1];
         expect(input.payload.pickupCompletion).toEqual({ receivedBy: 'Beltrano', photoProof: 'services/origem-0.jpg' });
         expect(input.localFiles).toEqual([
@@ -1028,7 +1010,7 @@ describe('useServiceCompletion — sem internet a conclusão vai para a fila (Ta
 
     it('TRANSFER, fotos da coleta sobem mas a conclusão cai por rede: na fila elas vão pela chave, sem repetir o arquivo', async () => {
         mockUploadPhotoUris.mockResolvedValue(['services/origem-1.jpg', 'services/origem-2.jpg']);
-        mockCompleteServiceWithDetailsAsync.mockRejectedValue({ success: false, error: { message: 'Sem conexão', code: 'AU-000' } });
+        http.on('POST', COMPLETION, networkError());
         const ctx = makeParadaContext(TRANSFER_COLETA_OFFLINE);
 
         await finalizar(ctx);
