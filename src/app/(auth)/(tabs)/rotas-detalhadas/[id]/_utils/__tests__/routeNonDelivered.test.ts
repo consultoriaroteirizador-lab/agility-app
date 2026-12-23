@@ -1,7 +1,7 @@
 import type { RouteNonDeliveredItemResponse } from '@/domain/agility/routing/dto'
 import type { Parada } from '@/domain/agility/routing/parada.types'
+import { calculateProgress, countParadasByStatus, withLedgerNonDelivered } from '@/domain/agility/routing/routeCalculations'
 
-import { calculateProgress, countParadasByStatus, withLedgerNonDelivered } from '../routeCalculations'
 import { buildInsucessoList, countLedgerOnly, outcomeLabel } from '../routeNonDelivered'
 
 // Fábrica mínima de Parada de insucesso ao vivo (só os campos que o merge usa).

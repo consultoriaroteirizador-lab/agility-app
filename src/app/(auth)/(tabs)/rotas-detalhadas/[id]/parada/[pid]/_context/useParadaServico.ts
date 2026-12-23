@@ -2,11 +2,12 @@ import { useMemo } from 'react';
 
 import { useFindOneAddress } from '@/domain/agility/address/useCase';
 import { useGetMe } from '@/domain/agility/driver/useCase';
+import { resolvePedidosDaParada } from '@/domain/agility/routing/routeCalculations';
 import { ServiceStatus, ServiceType } from '@/domain/agility/service/dto/types';
 import { hasPickupLines } from '@/domain/agility/service/serviceLines';
 import { useFindOneService, useFindServicesByRoutingId } from '@/domain/agility/service/useCase';
 
-import { resolveParadaAtendidaElegivel, resolvePedidosDaParada } from '../../../_utils';
+import { resolveParadaAtendidaElegivel } from '../../../_utils';
 import { useStopStatus } from '../_hooks/useStopStatus';
 import { resolveCompanyRules } from '../_utils/companyRules';
 

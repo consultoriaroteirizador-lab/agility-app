@@ -10,6 +10,7 @@ import { Box, Button, Text, TouchableOpacityBox, ActivityIndicator, ScreenBase, 
 import { ButtonBack } from '@/components/Button/ButtonBack';
 import type { OrderOccurrenceReasonResponse } from '@/domain/agility/order-occurrence-reason/dto';
 import { useFindOccurrenceReasons } from '@/domain/agility/order-occurrence-reason/useCase';
+import { resolvePedidosDaParada } from '@/domain/agility/routing/routeCalculations';
 import type { ApplyOccurrenceRequest } from '@/domain/agility/service/dto';
 import { serviceService } from '@/domain/agility/service/serviceService';
 import { useFindOneService, useFindServicesByRoutingId, useGetServiceDraft, useRegisterOccurrence } from '@/domain/agility/service/useCase';
@@ -22,7 +23,6 @@ import { clearParadaDraft } from '@/services/storage/paradaDraftStorage';
 import { useToastService } from '@/services/Toast/useToast';
 import { measure } from '@/theme';
 
-import { resolvePedidosDaParada } from '../../../_utils';
 import { useDestinoAposNota } from '../_hooks/useDestinoAposNota';
 import { useInsucessoDraft } from '../_hooks/useInsucessoDraft';
 import { stampFlowFor, useStampedCapture } from '../_hooks/useStampedCapture';

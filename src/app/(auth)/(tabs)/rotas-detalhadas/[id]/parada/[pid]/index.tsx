@@ -11,6 +11,8 @@ import Modal from '@/components/Modal/Modal';
 import { formatAddress } from '@/domain/agility/address/dto/response/address.response';
 import { useFindOneAddress } from '@/domain/agility/address/useCase';
 import { useGetMe } from '@/domain/agility/driver/useCase';
+import { mapGrupoToParada } from '@/domain/agility/routing/paradaStatus';
+import { resolvePedidosDaParada } from '@/domain/agility/routing/routeCalculations';
 import { usePendingReturns } from '@/domain/agility/routing/useCase';
 import { ServiceType } from '@/domain/agility/service/dto/types';
 import { linesTitle, serviceLines } from '@/domain/agility/service/serviceLines';
@@ -28,11 +30,9 @@ import {
   buildDevolucaoList,
   formatNotasLabel,
   formatResumoDaNota,
-  mapGrupoToParada,
   rotaDaNotaDe,
   resolveNotaFiscalLabel,
   resolveParadaAtendida,
-  resolvePedidosDaParada,
   resolveTemEtapaPropriaAntesDoAtendimento,
   textoConcluirRota,
 } from '../../_utils';

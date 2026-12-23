@@ -12,6 +12,22 @@ import { useEffect, useMemo } from 'react'
 import { useIsRestoring, useQueryClient } from '@tanstack/react-query'
 
 import type { Parada, RotaStatus } from '@/domain/agility/routing/parada.types'
+import { getRotaStatus } from '@/domain/agility/routing/paradaStatus'
+import {
+    calculateProgress,
+    collectLiveServiceIds,
+    countParadasByStatus,
+    findOutrasParadas,
+    findParadasConcluidas,
+    findParadasConcluidasInsucesso,
+    findParadasConcluidasSucesso,
+    findProximaParada,
+    hasMultipleParadasEmAndamento,
+    isNenhumAndamento,
+    mapServicesToParadas,
+    type ParadaCountResult,
+    withLedgerNonDelivered,
+} from '@/domain/agility/routing/routeCalculations'
 import { useFindOneRouting, usePendingReturns, useRouteNonDelivered } from '@/domain/agility/routing/useCase'
 import { useFindServicesByRoutingId } from '@/domain/agility/service/useCase'
 import { prefetchRouteForOffline } from '@/services/offline/prefetchRouteForOffline'
@@ -21,24 +37,10 @@ import type { Rota } from '../_types/rota.types'
 import {
     buildDevolucaoList,
     buildInsucessoList,
-    calculateProgress,
-    collectLiveServiceIds,
     countLedgerOnly,
-    countParadasByStatus,
-    findOutrasParadas,
-    findParadasConcluidas,
-    findParadasConcluidasInsucesso,
-    findParadasConcluidasSucesso,
-    findProximaParada,
-    getRotaStatus,
-    hasMultipleParadasEmAndamento,
     intervaloDeReserva,
-    isNenhumAndamento,
-    mapServicesToParadas,
-    withLedgerNonDelivered,
     type DevolucaoRow,
     type InsucessoRow,
-    type ParadaCountResult,
 } from '../_utils'
 
 // ============================================

@@ -9,14 +9,14 @@ import { ThemeProvider } from '@shopify/restyle';
 import { QueryClient } from '@tanstack/react-query';
 import TestRenderer, { act } from 'react-test-renderer';
 
+import { getParadaStatus } from '@/domain/agility/routing/paradaStatus';
+import { findOutrasParadas, findProximaParada, isNenhumAndamento, mapServicesToParadas } from '@/domain/agility/routing/routeCalculations';
 import type { ServiceResponse } from '@/domain/agility/service/dto/response/service.response';
 import { ServiceStatus } from '@/domain/agility/service/dto/types';
 import { applyLocalAction } from '@/services/offline/localProjection';
 import { theme } from '@/theme';
 
 import { useStopStatus } from '../../parada/[pid]/_hooks/useStopStatus';
-import { findOutrasParadas, findProximaParada, isNenhumAndamento, mapServicesToParadas } from '../routeCalculations';
-import { getParadaStatus } from '../statusMappers';
 
 jest.mock('react-native-webview', () => ({ WebView: () => null }));
 jest.mock('react-native-background-geolocation', () => ({ __esModule: true, default: { ready: jest.fn(), onLocation: jest.fn(), removeListeners: jest.fn() } }));

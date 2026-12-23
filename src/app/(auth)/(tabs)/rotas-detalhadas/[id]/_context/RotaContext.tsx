@@ -21,6 +21,7 @@ import { useRouter } from 'expo-router'
 import { ServiceFlowTheme } from '@/components'
 import type { RoutingResponse } from '@/domain/agility/routing/dto'
 import type { Parada, RotaStatus, RotaTabType } from '@/domain/agility/routing/parada.types'
+import type { ParadaCountResult } from '@/domain/agility/routing/routeCalculations'
 import { useFindMyActiveRoutings } from '@/domain/agility/routing/useCase'
 import { KEY_ROUTINGS } from '@/domain/queryKeys'
 import { useToastService } from '@/services/Toast/useToast'
@@ -33,7 +34,7 @@ import {
     useRouteLiveSync,
 } from '../_hooks'
 import type { Rota } from '../_types/rota.types'
-import type { DevolucaoRow, InsucessoRow, ParadaCountResult } from '../_utils'
+import type { DevolucaoRow, InsucessoRow } from '../_utils'
 import { decidirInicio, isPreRouteFormRequiredError, preRotaHref, temOutraEmAndamento } from '../_utils/preRota'
 
 // ============================================
