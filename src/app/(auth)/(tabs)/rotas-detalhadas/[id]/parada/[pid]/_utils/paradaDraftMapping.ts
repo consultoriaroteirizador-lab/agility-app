@@ -41,6 +41,9 @@ export function recipientToDraft(recipient: DraftRecipientInput): DraftRecipient
     }
 }
 
+/** `tipoDocumento` do recebedor inicial e da reidratacao sem documento salvo. */
+export const TIPO_DOCUMENTO_PADRAO = 'RG'
+
 /**
  * Ha algum campo do recebedor que valha persistir no draft? Existe porque o
  * autosave (`ParadaContext.tsx`) tinha um `hasContent` escrito a mao
@@ -49,9 +52,16 @@ export function recipientToDraft(recipient: DraftRecipientInput): DraftRecipient
  * acompanhou", todo o resto HIDDEN), o motorista so preenche a relacao, e sem
  * isto o draft nunca era gravado. Deriva de `recipientToDraft` para nao
  * repetir a lista de campos pela SETIMA vez.
+ *
+ * O `tipoDocumento` padrao (o do recebedor inicial) nao conta: ele esta la antes
+ * de o motorista tocar em qualquer coisa, e contar com ele deixava o gate sempre
+ * aberto (rascunho vazio gravado no aparelho e no servidor a cada mudanca). Outro
+ * `tipoDocumento`, escolhido pelo motorista, conta.
  */
 export function draftHasAnyValue(draft: DraftRecipientPersisted): boolean {
-    return Object.values(draft).some((v) => v !== undefined)
+    return Object.entries(draft).some(
+        ([campo, v]) => v !== undefined && !(campo === 'tipoDocumento' && v === TIPO_DOCUMENTO_PADRAO),
+    )
 }
 
 /** Draft persistido -> estado do recebedor (reidratacao). */
@@ -59,7 +69,7 @@ export function draftToRecipient(draft: DraftRecipientPersisted | undefined): Dr
     return {
         tipo: draft?.tipo ?? null,
         nome: draft?.nome ?? '',
-        tipoDocumento: draft?.tipoDocumento ?? 'RG',
+        tipoDocumento: draft?.tipoDocumento ?? TIPO_DOCUMENTO_PADRAO,
         numeroDocumento: draft?.numeroDocumento ?? '',
         relationCode: draft?.relationCode,
         relationLabel: draft?.relationLabel,

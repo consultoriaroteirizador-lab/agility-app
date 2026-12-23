@@ -248,12 +248,29 @@ describe('ParadaContext: caracterização antes da quebra em hooks', () => {
             expect(mockSaveLocalDraft).not.toHaveBeenCalled();
         });
 
-        // Comportamento de HOJE, não o pretendido: o `tipoDocumento: 'RG'` do recebedor inicial conta como conteúdo em
-        // `draftHasAnyValue`, então o guard `!hasContent` nunca barra e o rascunho é gravado mesmo vazio. Anotado
-        // como achado da leva 4; este teste só existe para a quebra em hooks não mudar isso por acaso.
-        it('mesmo sem nada preenchido, grava (o RG padrão do recebedor conta como conteúdo)', async () => {
+        // O `tipoDocumento: 'RG'` do recebedor inicial é valor padrão, não conteúdo: sem nada preenchido, o auto-save
+        // não grava no aparelho nem chama o servidor. Até a leva 4 gravava, porque o RG contava em `draftHasAnyValue`.
+        it('sem nada preenchido, não grava: o RG padrão do recebedor não é conteúdo', async () => {
             await montar();
-            mockSaveLocalDraft.mockClear();
+            act(() => ctx.updateRecipient({ tipoDocumento: 'RG' }));
+            await esperar(900);
+            expect(mockSaveLocalDraft).not.toHaveBeenCalled();
+            expect(mockSaveBackendDraft).not.toHaveBeenCalled();
+        });
+
+        it('tipoDocumento trocado pelo motorista é conteúdo e grava', async () => {
+            await montar();
+            act(() => ctx.updateRecipient({ tipoDocumento: 'CPF' }));
+            expect(mockSaveLocalDraft).toHaveBeenLastCalledWith(
+                's1',
+                expect.objectContaining({ recipient: expect.objectContaining({ tipoDocumento: 'CPF' }) }),
+            );
+        });
+
+        // A retomada pós-confirmação (`deliveredFromDraftEtapa`) depende do rascunho com etapa ≥ 3: recarregar o app
+        // no check depois de "Entreguei" volta ao check, mesmo antes de o motorista preencher qualquer coisa.
+        it('etapa ≥ 3 (motorista já confirmou) grava mesmo sem nada preenchido', async () => {
+            await montar();
             act(() => ctx.setEtapa(3));
             expect(mockSaveLocalDraft).toHaveBeenLastCalledWith(
                 's1',

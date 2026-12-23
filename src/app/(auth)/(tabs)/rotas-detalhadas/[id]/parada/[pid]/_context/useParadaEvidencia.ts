@@ -4,12 +4,15 @@ import type * as ImagePicker from 'expo-image-picker';
 
 import type { useFindOneService } from '@/domain/agility/service/useCase';
 
+import { TIPO_DOCUMENTO_PADRAO } from '../_utils/paradaDraftMapping';
+
 import type { ChecklistState, RecipientData } from './paradaContext.types';
 
 const RECIPIENT_INITIAL: RecipientData = {
   tipo: null,
   nome: '',
-  tipoDocumento: 'RG',
+  // O auto-save não conta este padrão como conteúdo (`draftHasAnyValue`): os dois têm de andar juntos.
+  tipoDocumento: TIPO_DOCUMENTO_PADRAO,
   numeroDocumento: '',
 };
 

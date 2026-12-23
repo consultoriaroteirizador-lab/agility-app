@@ -8,6 +8,7 @@ import type { useSaveServiceDraft } from '@/domain/agility/service/useCase';
 import { saveParadaDraft, type ParadaDraft } from '@/services/storage/paradaDraftStorage';
 import { parseBRLToCents } from '@/utils/parseCurrency';
 
+import { deliveredFromDraftEtapa } from '../_utils/draftResume';
 import { draftHasAnyValue, pickupEvidenceToDraft, recipientToDraft } from '../_utils/paradaDraftMapping';
 
 import type { ChecklistState, FormState, PickupEvidence, RecipientData } from './paradaContext.types';
@@ -96,6 +97,10 @@ export function useParadaRascunhoAutoSave({
       (cents !== null && cents > 0) ||
       !!paymentMethod ||
       Object.keys(formAnswersMap).length > 0 ||
+      // Etapa ≥ 3 = o motorista já confirmou ("Entreguei"/"Coletei"/"Concluí"). A retomada no check depois de
+      // recarregar o app (`deliveredFromDraftEtapa`, em `useParadaRascunho`) depende deste rascunho, que pode
+      // não ter mais nada preenchido ainda.
+      deliveredFromDraftEtapa(etapa) ||
       // TRANSFER: a perna/coleta concluída é conteúdo relevante (mesmo sem recebedor),
       // para retomar a perna de entrega após crash.
       (isTransfer && (pickupDone || transferLeg === 'delivery'));
