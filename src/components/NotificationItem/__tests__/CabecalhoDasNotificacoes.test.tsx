@@ -7,9 +7,6 @@ import { theme } from '@/theme';
 
 import { CabecalhoDasNotificacoes, rotuloDeNaoLidas } from '../CabecalhoDasNotificacoes';
 
-jest.mock('@expo/vector-icons', () => ({ MaterialIcons: () => null }));
-jest.mock('react-native-webview', () => ({ WebView: () => null }));
-
 function render(props: Partial<React.ComponentProps<typeof CabecalhoDasNotificacoes>> = {}) {
     const onMarcarTodas = jest.fn();
     let tree!: TestRenderer.ReactTestRenderer;

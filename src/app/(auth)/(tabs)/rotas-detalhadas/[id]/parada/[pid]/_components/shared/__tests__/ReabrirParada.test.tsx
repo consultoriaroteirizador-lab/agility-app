@@ -9,17 +9,7 @@ import { theme } from '@/theme';
 
 import { ReabrirParada } from '../ReabrirParada';
 
-jest.mock('react-native-webview', () => ({ WebView: () => null }));
-jest.mock('@react-native-async-storage/async-storage', () =>
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
-);
-jest.mock('react-native-background-geolocation', () => ({
-    __esModule: true,
-    default: { ready: jest.fn(), onLocation: jest.fn(), removeListeners: jest.fn() },
-}));
 jest.mock('@/components/Icon/LocalIcon', () => ({ LocalIcon: () => null }));
-jest.mock('@expo/vector-icons', () => ({ Ionicons: () => null }));
 
 const mockReopen = jest.fn();
 let mockReopenOpts: { onSuccess?: () => void; onError?: (e: unknown) => void } = {};

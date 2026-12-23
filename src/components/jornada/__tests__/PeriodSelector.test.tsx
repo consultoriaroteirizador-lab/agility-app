@@ -9,8 +9,6 @@ import TestRenderer, { act } from 'react-test-renderer';
 
 import { theme } from '@/theme';
 
-jest.mock('react-native-webview', () => ({ WebView: () => null }));
-
 import PeriodSelector from '../PeriodSelector';
 
 function render(props: Partial<React.ComponentProps<typeof PeriodSelector>> = {}) {

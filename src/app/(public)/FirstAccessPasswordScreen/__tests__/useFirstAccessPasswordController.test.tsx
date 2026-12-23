@@ -10,12 +10,6 @@ import TestRenderer, { act } from 'react-test-renderer';
 
 import { clearPendingFirstAccess, getPendingFirstAccess, setPendingFirstAccess } from '@/domain/Auth/firstAccess';
 
-jest.mock('react-native-webview', () => ({ WebView: () => null }));
-jest.mock('@react-native-async-storage/async-storage', () =>
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
-);
-
 const mockGoLogin = jest.fn();
 jest.mock('@/routes/routesService', () => ({ goLoginScreen: () => mockGoLogin() }));
 

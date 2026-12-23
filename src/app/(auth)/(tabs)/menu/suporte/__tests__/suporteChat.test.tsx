@@ -15,17 +15,7 @@ import { ChatProvider, useChatStore } from '@/domain/agility/chat';
 import { chatMessagesKey } from '@/domain/agility/chat/useCase/messagesCache';
 import { theme } from '@/theme';
 
-jest.mock('react-native-webview', () => ({ WebView: () => null }));
-jest.mock('@react-native-async-storage/async-storage', () =>
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
-);
-jest.mock('react-native-background-geolocation', () => ({
-    __esModule: true,
-    default: { ready: jest.fn(), onLocation: jest.fn(), removeListeners: jest.fn() },
-}));
 jest.mock('@/components/Icon/LocalIcon', () => ({ LocalIcon: () => null }));
-jest.mock('@expo/vector-icons', () => ({ Ionicons: () => null }));
 jest.mock('@/components/Input/Input', () => ({ Input: () => null }));
 jest.mock('@/hooks/useAppSafeArea', () => ({ useAppSafeArea: () => ({ top: 20, bottom: 20 }) }));
 jest.mock('@/components/Button/ButtonBack', () => ({ ButtonBack: () => null }));

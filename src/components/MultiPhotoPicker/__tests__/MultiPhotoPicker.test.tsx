@@ -14,7 +14,6 @@ jest.mock('expo-image-picker', () => ({
     launchCameraAsync: jest.fn(),
     launchImageLibraryAsync: jest.fn(),
 }));
-jest.mock('@expo/vector-icons', () => ({ Ionicons: () => null, MaterialIcons: () => null }));
 
 /**
  * Ícones dos botões de adicionar: "add" é a galeria, "photo-camera" a câmera. Contar nós com onPress não serve:

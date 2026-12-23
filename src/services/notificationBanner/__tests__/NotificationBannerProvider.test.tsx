@@ -10,17 +10,6 @@ import { theme } from '@/theme';
 
 import { NotificationBannerProvider } from '../NotificationBannerProvider';
 
-jest.mock('@expo/vector-icons', () => ({ MaterialIcons: () => null }));
-jest.mock('react-native-webview', () => ({ WebView: () => null }));
-jest.mock('@react-native-async-storage/async-storage', () =>
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
-);
-jest.mock('react-native-background-geolocation', () => ({
-    __esModule: true,
-    default: { ready: jest.fn(), onLocation: jest.fn(), removeListeners: jest.fn() },
-}));
-
 let mockPathname = '/';
 jest.mock('expo-router', () => ({ usePathname: () => mockPathname }));
 

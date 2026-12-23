@@ -26,7 +26,8 @@
     "preset": "jest-expo",
     "globalSetup": "<rootDir>/test/setup-timezone.ts",
     "setupFilesAfterEnv": [
-      "<rootDir>/test/assert-timezone.ts"
+      "<rootDir>/test/assert-timezone.ts",
+      "<rootDir>/test/setup-native-mocks.ts"
     ],
     "testTimeout": 15000
   },

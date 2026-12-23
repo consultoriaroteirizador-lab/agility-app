@@ -18,14 +18,7 @@ import { theme } from '@/theme';
 
 import { useStopStatus } from '../../parada/[pid]/_hooks/useStopStatus';
 
-jest.mock('react-native-webview', () => ({ WebView: () => null }));
-jest.mock('react-native-background-geolocation', () => ({ __esModule: true, default: { ready: jest.fn(), onLocation: jest.fn(), removeListeners: jest.fn() } }));
-jest.mock('@react-native-async-storage/async-storage', () =>
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
-);
 jest.mock('@/components/Icon/LocalIcon', () => ({ LocalIcon: () => null }));
-jest.mock('@expo/vector-icons', () => ({ Ionicons: () => null, MaterialIcons: () => null }));
 
 let mockRota: Record<string, unknown> = {};
 jest.mock('../../_context/RotaContext', () => ({

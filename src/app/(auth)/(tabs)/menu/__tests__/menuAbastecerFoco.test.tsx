@@ -11,17 +11,7 @@ import TestRenderer, { act } from 'react-test-renderer';
 import { KEY_FUEL_ENTRIES } from '@/domain/queryKeys';
 import { theme } from '@/theme';
 
-jest.mock('react-native-webview', () => ({ WebView: () => null }));
-jest.mock('@react-native-async-storage/async-storage', () =>
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
-);
-jest.mock('react-native-background-geolocation', () => ({
-    __esModule: true,
-    default: { ready: jest.fn(), onLocation: jest.fn(), removeListeners: jest.fn() },
-}));
 jest.mock('@/components/Icon/LocalIcon', () => ({ LocalIcon: () => null }));
-jest.mock('@expo/vector-icons', () => ({ Ionicons: () => null }));
 
 // O `useFocusEffect` real pede um navegador; aqui ele guarda o efeito, e o teste o chama como o foco faria.
 let mockFocusEffect: (() => void) | undefined;
