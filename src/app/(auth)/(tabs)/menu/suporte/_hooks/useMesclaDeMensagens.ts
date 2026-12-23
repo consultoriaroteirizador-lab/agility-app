@@ -9,8 +9,11 @@ interface Params {
   messagesFromAPI: ReturnType<typeof useGetChatMessages>['messages'];
   /** Mensagens que chegaram pelo socket (ver `useSocketDoSuporte`). */
   wsMessages: ChatMessage[];
+  /**
+   * A mescla do `ChatProvider`. É um `useCallback` sobre o mapa `optimisticMessages` do store: muda de
+   * identidade só quando as bolhas otimistas mudam, nunca a cada render.
+   */
   getMergedMessages: (chatId: string, serverMessages: ChatMessage[]) => ChatMessage[];
-  optimisticMessages: Record<string, ChatMessage[]>;
 }
 
 /**
@@ -23,7 +26,6 @@ export function useMesclaDeMensagens({
   messagesFromAPI,
   wsMessages,
   getMergedMessages,
-  optimisticMessages,
 }: Params) {
   'use no memo';
   const convertedApiMessages = useMemo(
@@ -31,11 +33,10 @@ export function useMesclaDeMensagens({
     [messagesFromAPI, chatId],
   );
 
-  // ✅ PERFORMANCE: Memoizar mesclagem de mensagens para evitar recomputação
-  const optimisticMessagesForChat = optimisticMessages[chatId || ''];
+  // A bolha otimista entra pelo `getMergedMessages`, recriado quando o mapa de otimistas muda.
   const messages = useMemo(
     () => getMergedMessages(chatId || '', [...convertedApiMessages, ...wsMessages]),
-    [chatId, convertedApiMessages, wsMessages, optimisticMessagesForChat]
+    [chatId, convertedApiMessages, wsMessages, getMergedMessages]
   );
 
   const flatData = useMemo<ChatFlatItem[]>(() => buildChatFlatItems(messages), [messages]);

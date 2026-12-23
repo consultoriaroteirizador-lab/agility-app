@@ -55,7 +55,6 @@ export default function SuporteChatPage() {
   const {
     getMergedMessages,
     clearUnread,
-    optimisticMessages,
     addOptimisticMessage,
     removeOptimisticMessage,
     typingUsers,
@@ -110,7 +109,6 @@ export default function SuporteChatPage() {
     messagesFromAPI,
     wsMessages,
     getMergedMessages,
-    optimisticMessages,
   });
 
   const handleSendMessage = useEnvioDoSuporte({
