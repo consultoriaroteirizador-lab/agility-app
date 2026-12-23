@@ -106,7 +106,7 @@ export function useParadaFormulario({ service, rotaId, queryClient, queueRouteAc
     }
 
     setFormState(prev => ({ ...prev, formCompleted: true }));
-  }, [service?.id, formState.formGroups, formState.formAnswersMap, createFormGroupAnswerMutation, queueRouteAction, rotaId]);
+  }, [service?.id, service?.formGroupIds, formState.formGroups, formState.formAnswersMap, createFormGroupAnswerMutation, queueRouteAction, rotaId]);
 
   // Auto-fetch form groups quando service carregar com formGroupIds
   useEffect(() => {
