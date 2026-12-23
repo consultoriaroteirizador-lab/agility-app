@@ -61,7 +61,9 @@ export function useParadaLinhas({ serviceId, rotaId, service, queryClient, queue
 
   // Linhas: busca e conferência
   // Marca o serviceId cujas linhas já foram buscadas (evita loop de fetch em
-  // serviços sem linhas). Resetado quando o serviceId muda.
+  // serviços sem linhas). Guardar o id já basta para a troca de parada; não ZERAR por serviceId: as telas chamam
+  // `fetchLines` num efeito do filho, que roda antes do reset no provider, e o reset apagava a marca recém-posta
+  // (a busca se repetia, na montagem e na troca de parada).
   const linesFetchedRef = useRef<string | null>(null);
 
   const fetchLines = useCallback(async () => {
@@ -191,7 +193,6 @@ export function useParadaLinhas({ serviceId, rotaId, service, queryClient, queue
     completeCheck,
     returnCheckCompleted,
     completeReturnCheck,
-    linesFetchedRef,
     resetLinhas,
   };
 }

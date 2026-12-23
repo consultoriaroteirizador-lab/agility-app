@@ -35,7 +35,7 @@ interface ParadaProviderProps {
  *
  * A ORDEM DAS CHAMADAS É A ORDEM DOS EFEITOS, e é a mesma de quando tudo morava aqui:
  *   1 auto-avanço da etapa (fluxo) · 2 linhas do serviço · 3 autofill do nome · 4 checklist derivado ·
- *   5 busca do formulário · 6 reset das refs por serviceId · 7 hidratação do rascunho · 8 retomada pós-confirmação ·
+ *   5 busca do formulário · 6 reset da ref da hidratação por serviceId · 7 hidratação do rascunho · 8 retomada pós-confirmação ·
  *   9 upload das fotos · 10 upload da assinatura · 11 auto-save do rascunho · 12 reset da cobrança por serviceId.
  * Efeitos do mesmo commit rodam na ordem de declaração; um reset declarado depois de quem enche uma ref já apagou o
  * que ela tinha (memória `efeito-reset-apaga-ref-no-mesmo-commit`). Não reordene sem conferir.
@@ -78,7 +78,7 @@ export function ParadaProvider({ children, serviceId, rotaId }: ParadaProviderPr
     linesState, fetchLines, checkLine,
     checkCompleted, setCheckCompleted, completeCheck,
     returnCheckCompleted, completeReturnCheck,
-    linesFetchedRef, resetLinhas,
+    resetLinhas,
   } = useParadaLinhas({ serviceId, rotaId, service, queryClient, queueRouteAction });
 
   // Efeitos 3 e 4.
@@ -130,7 +130,6 @@ export function ParadaProvider({ children, serviceId, rotaId }: ParadaProviderPr
     isServiceStartedRaw,
     isTransfer,
     isTerminalStatus,
-    linesFetchedRef,
     skipNextRecipientAutofillRef,
     setRecipient,
     setObservation,
