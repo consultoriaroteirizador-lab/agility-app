@@ -13,16 +13,10 @@ import { useQueryClient } from '@tanstack/react-query';
 import { ServiceFlowTheme } from '@/components';
 import { useFindOneAddress } from '@/domain/agility/address/useCase';
 import { useGetMe } from '@/domain/agility/driver/useCase';
-import type { FormGroupResponse } from '@/domain/agility/form-group/dto/form-group.response';
-import { formGroupService } from '@/domain/agility/form-group/formGroupService';
-import { FormEntityType } from '@/domain/agility/form-group-answer/dto/create-form-group-answer.request';
-import { useCreateFormGroupAnswer } from '@/domain/agility/form-group-answer/useCase/useCreateFormGroupAnswer';
 import { PaymentMethodType, ServiceStatus, ServiceType } from '@/domain/agility/service/dto/types';
 import { hasPickupLines } from '@/domain/agility/service/serviceLines';
 import { serviceService } from '@/domain/agility/service/serviceService';
 import { useFindOneService, useFindServicesByRoutingId } from '@/domain/agility/service/useCase';
-import { KEY_FORM_GROUPS } from '@/domain/queryKeys';
-import { runOrQueue } from '@/services/offline/runOrQueue';
 import { useQueueRouteAction } from '@/services/offline/useQueueRouteAction';
 import { clearParadaDraft } from '@/services/storage/paradaDraftStorage';
 
@@ -30,9 +24,9 @@ import { resolveParadaAtendidaElegivel, resolvePedidosDaParada } from '../../../
 import { useStopStatus } from '../_hooks/useStopStatus';
 import { resolveCompanyRules } from '../_utils/companyRules';
 
-import { fetchComCache } from './fetchComCache';
-import type { FormState, ParadaContextValue } from './paradaContext.types';
+import type { ParadaContextValue } from './paradaContext.types';
 import { useParadaEvidencia } from './useParadaEvidencia';
+import { useParadaFormulario } from './useParadaFormulario';
 import { useParadaLinhas } from './useParadaLinhas';
 import { useParadaRascunho } from './useParadaRascunho';
 import { useParadaRascunhoAutoSave } from './useParadaRascunhoAutoSave';
@@ -139,9 +133,6 @@ export function ParadaProvider({ children, serviceId, rotaId }: ParadaProviderPr
 
   const queueRouteAction = useQueueRouteAction();
 
-  // Hook para criar form group answers
-  const createFormGroupAnswerMutation = useCreateFormGroupAnswer();
-
   // Estado da etapa
   const [etapa, setEtapa] = useState(1);
   const [delivered, setDelivered] = useState(false);
@@ -179,14 +170,6 @@ export function ParadaProvider({ children, serviceId, rotaId }: ParadaProviderPr
   const [pickupCode, setPickupCode] = useState('');
   const [pickupBypassReasonCode, setPickupBypassReasonCode] = useState<string | null>(null);
   const [pickupBypassReasonText, setPickupBypassReasonText] = useState('');
-
-  // Estado do formulário dinâmico
-  const [formState, setFormState] = useState<FormState>({
-    formGroups: [],
-    formAnswersMap: {},
-    formCompleted: false,
-    loading: false,
-  });
 
   // `isServiceStarted` volta a ser SÓ deste serviço (revisão do Task 2, findings
   // 1/3) — mesma fonte de verdade que `arrived`, como sempre foi. Continua
@@ -255,82 +238,11 @@ export function ParadaProvider({ children, serviceId, rotaId }: ParadaProviderPr
     ? ((transferLeg === 'pickup' ? service?.pickupAddress : service?.deliveryAddress) ?? null)
     : (embeddedAddress ?? fetchedAddress ?? null);
 
-  // Formulário dinâmico - se o service tem formGroups
-  const hasFormGroups = !!(service?.formGroupIds && service.formGroupIds.length > 0);
-
-  // Buscar form groups do service
-  const fetchFormGroups = useCallback(async () => {
-    const ids = service?.formGroupIds;
-    if (!ids || ids.length === 0) return;
-
-    setFormState(prev => ({ ...prev, loading: true }));
-    try {
-      const groups: FormGroupResponse[] = [];
-      for (const id of ids) {
-        const response = await fetchComCache(queryClient, [KEY_FORM_GROUPS, id], () => formGroupService.findOne(id));
-        if (response.result) {
-          groups.push(response.result);
-        }
-      }
-      setFormState(prev => ({ ...prev, formGroups: groups, loading: false }));
-    } catch (error) {
-      console.error('Error fetching form groups:', error);
-      setFormState(prev => ({ ...prev, loading: false }));
-    }
-  }, [service?.formGroupIds, queryClient]);
-
-  // Atualizar resposta de uma pergunta
-  const setFormAnswer = useCallback((questionId: string, value: string | string[]) => {
-    setFormState(prev => ({
-      ...prev,
-      formAnswersMap: { ...prev.formAnswersMap, [questionId]: value },
-    }));
-  }, []);
-
-  // Enviar respostas do formulário
-  const submitFormAnswers = useCallback(async () => {
-    if (!service?.id || !service?.formGroupIds) return;
-
-    const formGroups = formState.formGroups;
-    for (const fg of formGroups) {
-      const formAnswers = fg.forms.map(form => ({
-        formId: form.id,
-        answers: form.questions
-          .map(q => ({
-            questionId: q.id,
-            value: formState.formAnswersMap[q.id] ?? '',
-          }))
-          .filter(a => a.value !== '' && !(Array.isArray(a.value) && a.value.length === 0)),
-      })).filter(fa => fa.answers.length > 0);
-
-      if (formAnswers.length > 0) {
-        const answer = {
-          formGroupId: fg.id,
-          respondedAt: new Date().toISOString(),
-          entityType: FormEntityType.SERVICE,
-          entityId: service.id,
-          formAnswers,
-        };
-        // Sem rede (ou caiu por rede): a resposta vai para a fila com o mesmo corpo e o wizard segue. O id da ação
-        // vai no POST (clientActionId) e é o id do item da fila: se o POST gravou e a resposta se perdeu, o back
-        // reconhece a repetição em vez de criar uma segunda resposta.
-        await runOrQueue(
-          id => createFormGroupAnswerMutation.createFormGroupAnswer({ ...answer, clientActionId: id }),
-          id => queueRouteAction({ id, kind: 'FORM_ANSWER', routingId: rotaId, serviceId: service.id, payload: { ...answer }, occurredAt: answer.respondedAt }),
-          rotaId,
-        );
-      }
-    }
-
-    setFormState(prev => ({ ...prev, formCompleted: true }));
-  }, [service?.id, formState.formGroups, formState.formAnswersMap, createFormGroupAnswerMutation, queueRouteAction, rotaId]);
-
-  // Auto-fetch form groups quando service carregar com formGroupIds
-  useEffect(() => {
-    if (service?.formGroupIds && service.formGroupIds.length > 0 && formState.formGroups.length === 0 && !formState.loading) {
-      fetchFormGroups();
-    }
-  }, [service?.formGroupIds]);
+  const {
+    formState, setFormState, hasFormGroups,
+    fetchFormGroups, setFormAnswer, submitFormAnswers,
+    resetFormulario,
+  } = useParadaFormulario({ service, rotaId, queryClient, queueRouteAction });
 
   // Status terminal => não persistir nem hidratar nada (e limpar resíduo local).
   const isTerminalStatus =
@@ -403,21 +315,16 @@ export function ParadaProvider({ children, serviceId, rotaId }: ParadaProviderPr
     setPickupCode('');
     setPickupBypassReasonCode(null);
     setPickupBypassReasonText('');
-    setFormState({
-      formGroups: [],
-      formAnswersMap: {},
-      formCompleted: false,
-      loading: false,
-    });
     resetTransfer();
     resetEvidencia();
     resetLinhas();
+    resetFormulario();
     // Limpa o draft local e o do backend (best-effort).
     if (serviceId) {
       void clearParadaDraft(serviceId);
       void serviceService.clearDraft(serviceId).catch(() => {});
     }
-  }, [serviceId, resetTransfer, resetEvidencia, resetLinhas]);
+  }, [serviceId, resetTransfer, resetEvidencia, resetLinhas, resetFormulario]);
 
   // Reset payment state quando o serviceId mudar — evita carregar valores da parada anterior
   useEffect(() => {
