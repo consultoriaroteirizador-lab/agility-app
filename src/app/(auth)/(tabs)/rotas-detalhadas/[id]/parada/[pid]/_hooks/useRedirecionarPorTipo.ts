@@ -28,16 +28,13 @@ export function useRedirecionarPorTipo({
   isLoadingServices,
   isParadaAgrupada,
 }: UseRedirecionarPorTipoParams) {
-  // Auto-redirect for DELIVERY and PICKUP service types
+  // Redireciona DELIVERY, PICKUP, SERVICE, TRANSFER e RETURN. Tipo desconhecido fica nesta tela.
   useEffect(() => {
     if (isLoading || !service) return;
     // Parada agrupada: esta tela é o ÍNDICE das notas. Só redireciona quando a
     // parada tem 1 pedido (comportamento idêntico ao de hoje). O guard de
     // isLoadingServices evita redirecionar antes de saber quantas notas são.
     if (isLoadingServices || isParadaAgrupada) return;
-
-    console.log('[StopDetailScreen] Service type:', service.serviceType);
-    console.log('[StopDetailScreen] ServiceType enum:', ServiceType);
 
     const isDelivery = service.serviceType === ServiceType.DELIVERY;
     const isPickup = service.serviceType === ServiceType.PICKUP;
@@ -60,7 +57,6 @@ export function useRedirecionarPorTipo({
 
     // Service types (INSTALLATION, MAINTENANCE, EXCHANGE)
     if (service.serviceType === ServiceType.SERVICE) {
-      console.log('[StopDetailScreen] Redirecting to service');
       router.replace({
         pathname: '/rotas-detalhadas/[id]/parada/[pid]/service',
         params: { id: routeId, pid: serviceId },

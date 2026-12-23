@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { useQueryClient } from '@tanstack/react-query';
-import { useRouter } from 'expo-router';
 
 import { erroDeRede, mensagemDaApi } from '@/api/apiErrorMessage';
 import { offlineCodeBlock, type CodeRequirement } from '@/domain/agility/service/codeGate';
@@ -49,13 +48,12 @@ interface UseStopActionsReturn {
      * NÃO deve avançar o wizard nesse caso.
      */
     handleStartAttendance: (args?: StartAttendanceArgs) => Promise<boolean>;
-    handleMarkAsFailed: () => void;
     isStarting: boolean;
     isStartingAttendance: boolean;
 }
 
 /**
- * Hook to manage stop/service actions (start, attendance, fail)
+ * Hook to manage stop/service actions (start, attendance)
  */
 export const useStopActions = ({
     serviceId,
@@ -66,7 +64,6 @@ export const useStopActions = ({
     onSuccess,
     pickupGate,
 }: UseStopActionsParams): UseStopActionsReturn => {
-    const router = useRouter();
     const queryClient = useQueryClient();
     const { showToast } = useToastService();
     const queueRouteAction = useQueueRouteAction();
@@ -321,20 +318,10 @@ export const useStopActions = ({
         }
     }, [serviceStatus, startAttendanceAsync, serviceId, routeId, invalidateQueries, onSuccess, showToast, pickupGate, queueRouteAction]);
 
-    // Quick-fail agora roteia pro picker de motivos do catálogo (tela insucesso) em
-    // vez de disparar a mutation direto com FailureReason.OTHER hardcoded.
-    const handleMarkAsFailed = useCallback(() => {
-        router.push({
-            pathname: '/rotas-detalhadas/[id]/parada/[pid]/insucesso',
-            params: { id: routeId, pid: serviceId },
-        });
-    }, [router, routeId, serviceId]);
-
     return {
         handleStartService,
         handleGoToLocation,
         handleStartAttendance,
-        handleMarkAsFailed,
         // Loading estendido: cobre do clique até o backend confirmar o novo status.
         isStarting: isStarting || pendingStart,
         isStartingAttendance: isStartingAttendance || pendingAttendance,

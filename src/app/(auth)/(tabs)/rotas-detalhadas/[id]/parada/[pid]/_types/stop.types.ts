@@ -51,7 +51,8 @@ export interface StopMapProps {
     isLoadingAddress: boolean;
 }
 
-export interface StopActionsProps extends StopStatus {
+/** Sem `hasOtherServiceInProgress`: o bloqueio de "outra parada em andamento" já chega pronto em `canStartService`/`startBlockReason`. */
+export interface StopActionsProps extends Omit<StopStatus, 'hasOtherServiceInProgress'> {
     /** Alias derivado de isInAttendance — mantido para compat. */
     hasArrivedAtLocation: boolean;
     isStarting?: boolean;

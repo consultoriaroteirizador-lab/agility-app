@@ -42,7 +42,6 @@ function StopDetailContent() {
     compartimentoDe,
     service,
     isLoading,
-    refetch,
     isLoadingServices,
     textoConcluir,
     pedidosDaParada,
@@ -58,7 +57,6 @@ function StopDetailContent() {
   const {
     handleGoToLocation,
     handleStartAttendance,
-    handleMarkAsFailed,
     isStarting,
     isStartingAttendance,
   } = useStopActions({
@@ -87,8 +85,6 @@ function StopDetailContent() {
 
   // Local state
   const [activeTab, setActiveTab] = useState<TabType>('local');
-  const [showCompleteModal, setShowCompleteModal] = useState(false);
-  const [showFailureModal, setShowFailureModal] = useState(false);
   const [navModalVisible, setNavModalVisible] = useState(false);
   const [showConcluirRotaModal, setShowConcluirRotaModal] = useState(false);
 
