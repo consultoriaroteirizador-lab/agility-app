@@ -20,46 +20,27 @@ import type { FormGroupResponse } from '@/domain/agility/form-group/dto/form-gro
 import { formGroupService } from '@/domain/agility/form-group/formGroupService';
 import { FormEntityType } from '@/domain/agility/form-group-answer/dto/create-form-group-answer.request';
 import { useCreateFormGroupAnswer } from '@/domain/agility/form-group-answer/useCase/useCreateFormGroupAnswer';
-import type { ServiceDraftData } from '@/domain/agility/service/dto';
 import type { ServiceLine } from '@/domain/agility/service/dto/response/service-line.response';
 import { PaymentMethodType, ServiceStatus, ServiceType } from '@/domain/agility/service/dto/types';
 import { hasPickupLines, lineRoute, serviceLines } from '@/domain/agility/service/serviceLines';
 import { serviceService } from '@/domain/agility/service/serviceService';
 import { uploadMultipleServicePhotos, uploadBase64Signature } from '@/domain/agility/service/serviceUploadUtils';
-import {
-  useFindOneService,
-  useFindServicesByRoutingId,
-  useCheckLine,
-  useGetServiceDraft,
-  useSaveServiceDraft,
-} from '@/domain/agility/service/useCase';
+import { useFindOneService, useFindServicesByRoutingId, useCheckLine } from '@/domain/agility/service/useCase';
 import { KEY_FORM_GROUPS } from '@/domain/queryKeys';
 import { runOrQueue, semInternet, uriNoAparelho, vaiParaAFila } from '@/services/offline/runOrQueue';
 import { useQueueRouteAction } from '@/services/offline/useQueueRouteAction';
-import {
-  clearParadaDraft,
-  loadParadaDraft,
-  saveParadaDraft,
-  type ParadaDraft,
-} from '@/services/storage/paradaDraftStorage';
+import { clearParadaDraft } from '@/services/storage/paradaDraftStorage';
 import { useToastService } from '@/services/Toast/useToast';
-import { parseBRLToCents } from '@/utils/parseCurrency';
 
 import { resolveParadaAtendidaElegivel, resolvePedidosDaParada } from '../../../_utils';
 import { useStopStatus } from '../_hooks/useStopStatus';
 import { resolveCompanyRules } from '../_utils/companyRules';
-import { deliveredFromDraftEtapa, descartarRascunhoDeOutraTentativa, etapaRestauradaDoRascunho, formAnsweredOnServer, serviceProntoParaHidratar } from '../_utils/draftResume';
 import { linesStateOf, runLineCheck, type LineCheckData, type LinesState } from '../_utils/lineCheckState';
-import {
-  draftHasAnyValue,
-  draftToPickupEvidence,
-  draftToRecipient,
-  pickupEvidenceToDraft,
-  recipientToDraft,
-} from '../_utils/paradaDraftMapping';
 
 import { fetchComCache } from './fetchComCache';
 import type { ChecklistState, FormState, ParadaContextValue, PickupEvidence, RecipientData } from './paradaContext.types';
+import { useParadaRascunho } from './useParadaRascunho';
+import { useParadaRascunhoAutoSave } from './useParadaRascunhoAutoSave';
 
 // Os tipos moram em `paradaContext.types.ts`; as telas continuam importando daqui.
 export type { ChecklistState, FormState, PickupEvidence, RecipientData, RecipientType } from './paradaContext.types';
@@ -629,21 +610,6 @@ export function ParadaProvider({ children, serviceId, rotaId }: ParadaProviderPr
     }
   }, [service?.formGroupIds]);
 
-  // ========================================================================
-  // Persistência do draft (in-progress evidence) — backend é fonte de verdade,
-  // AsyncStorage é cache local para hidratação sem flicker.
-  // ========================================================================
-  const {
-    draft: backendDraft,
-    draftUpdatedAt: backendDraftUpdatedAt,
-    isFetched: backendDraftFetched,
-  } = useGetServiceDraft(serviceId);
-  const { saveDraft: saveBackendDraft } = useSaveServiceDraft();
-
-  // hydratedRef === serviceId quando aquele serviceId já foi hidratado nesta sessão.
-  // Garante que (a) só hidratamos uma vez por troca de parada e
-  //            (b) edições do usuário após hidratação não são sobrescritas.
-  const hydratedRef = useRef<string | null>(null);
   // Marca que o PRÓXIMO disparo do efeito de autofill de nome (abaixo) veio da
   // reidratação do draft, não de uma escolha do motorista — a reidratação seta
   // `tipo` e `nome` NO MESMO `setRecipient`, e sem este guard o efeito lê o
@@ -651,8 +617,6 @@ export function ParadaProvider({ children, serviceId, rotaId }: ParadaProviderPr
   // `nome` que acabou de vir do draft. Setado logo antes do `setRecipient` da
   // hidratação, consumido (e resetado) na primeira execução do efeito depois.
   const skipNextRecipientAutofillRef = useRef(false);
-  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const SAVE_DEBOUNCE_MS = 800;
 
   // URIs locais já em upload — evita disparar duas vezes para a mesma foto.
   const inFlightUploadsRef = useRef<Set<string>>(new Set());
@@ -664,139 +628,30 @@ export function ParadaProvider({ children, serviceId, rotaId }: ParadaProviderPr
     service?.status === ServiceStatus.FAILED ||
     service?.status === ServiceStatus.CANCELED;
 
-  // serviceId cuja hidratação voltou numa etapa posterior à confirmação (ver `draftResume`).
-  // Guarda o id, e não um booleano, para não precisar de reset por serviceId.
-  const [retomadaPosConfirmacao, setRetomadaPosConfirmacao] = useState<string | null>(null);
-
-  // Reset do flag de hidratação quando o serviceId muda.
-  useEffect(() => {
-    hydratedRef.current = null;
-    linesFetchedRef.current = null;
-  }, [serviceId]);
-
-  // Hidratação: roda 1x por serviceId, quando o draft do backend já chegou (ou falhou).
-  useEffect(() => {
-    if (!serviceId || !backendDraftFetched) return;
-    if (hydratedRef.current === serviceId) return;
-    // A etapa a restaurar depende do status do pedido: espera o serviço fresco
-    // (cache velho com refetch em voo limitaria a etapa por um status defasado).
-    if (!serviceProntoParaHidratar({ service, isRefetching: isServiceRefetching })) return;
-
-    let cancelled = false;
-    const run = async () => {
-      if (isTerminalStatus) {
-        await clearParadaDraft(serviceId);
-        hydratedRef.current = serviceId;
-        return;
-      }
-
-      const localDraft = await loadParadaDraft(serviceId);
-      if (cancelled) return;
-
-      const backendTs = backendDraftUpdatedAt ? new Date(backendDraftUpdatedAt).getTime() : 0;
-      const localTs = localDraft?.localUpdatedAt ?? 0;
-
-      // Last-write-wins: prefer the most recent. Em empate, preferir o local
-      // (que reflete edições do usuário ainda não sincronizadas com o backend).
-      let chosen: ServiceDraftData | null = null;
-      if (backendDraft && backendTs > localTs) {
-        chosen = backendDraft;
-      } else if (localDraft) {
-        chosen = localDraft;
-      } else if (backendDraft) {
-        chosen = backendDraft;
-      }
-
-      // Rascunho de tentativa que já acabou (pedido de volta à fila): não restaura NADA e
-      // apaga do aparelho e do servidor, senão recebedor, fotos e assinatura voltam.
-      if (
-        chosen &&
-        (await descartarRascunhoDeOutraTentativa(
-          serviceId,
-          { serviceType: service?.serviceType, status: service?.status, isInAttendance: service?.isInAttendance, etapa: chosen.etapa },
-          { clearLocal: clearParadaDraft, clearRemote: (sid) => serviceService.clearDraft(sid) },
-        ))
-      ) {
-        chosen = null;
-      }
-      if (cancelled) return;
-
-      if (chosen) {
-        if (chosen.recipient) {
-          skipNextRecipientAutofillRef.current = true;
-          setRecipient(draftToRecipient(chosen.recipient));
-        }
-        if (chosen.observation !== undefined) setObservation(chosen.observation);
-        if (chosen.checklist) {
-          setChecklist(prev => ({ ...prev, ...chosen.checklist }));
-        }
-        if (chosen.photoUrls && chosen.photoUrls.length > 0) {
-          // `uri` = presigned (carrega no <Image>); `__s3Url` = chave (persistência/submissão).
-          const signed = chosen.photoUrlsSigned;
-          const restored = chosen.photoUrls.map((key, i) => ({
-            uri: signed?.[i] ?? key,
-            width: 0,
-            height: 0,
-            type: 'image',
-            __s3Url: key,
-            __uploadStatus: 'uploaded',
-            __localUri: signed?.[i] ?? key,
-          })) as unknown as ImagePicker.ImagePickerAsset[];
-          setPhotos(restored);
-        }
-        if (chosen.signatureUrl) setSignatureState(chosen.signatureUrl);
-        if (chosen.paymentAmountCents !== undefined && chosen.paymentAmountCents > 0) {
-          // Re-format cents back into the BRL-masked string the UI expects.
-          const reais = (chosen.paymentAmountCents / 100).toFixed(2).replace('.', ',');
-          setPaymentAmount(`R$ ${reais}`);
-        }
-        if (chosen.paymentMethod) setPaymentMethod(chosen.paymentMethod as PaymentMethodType);
-        if (chosen.etapa) {
-          // Pedido fora de atendimento não retoma etapa adiantada (resíduo de tentativa anterior).
-          const etapaRestaurada = etapaRestauradaDoRascunho({
-            etapa: chosen.etapa,
-            emAtendimento: isServiceStartedRaw,
-            isTransfer,
-          });
-          setEtapa(etapaRestaurada);
-          // Etapa ≥ 3 só existe depois da confirmação; sem isto as telas de check
-          // (que exigem `delivered`) eram puladas ao recarregar o app.
-          if (deliveredFromDraftEtapa(etapaRestaurada)) {
-            setDelivered(true);
-            setRetomadaPosConfirmacao(serviceId);
-          }
-        }
-        if (chosen.formAnswers && Object.keys(chosen.formAnswers).length > 0) {
-          setFormState(prev => ({
-            ...prev,
-            formAnswersMap: { ...prev.formAnswersMap, ...chosen.formAnswers },
-          }));
-        }
-        // TRANSFER: restaura a perna do wizard + snapshot da evidência da origem.
-        if (chosen.transferLeg) setTransferLeg(chosen.transferLeg);
-        if (chosen.pickupDone) setPickupDone(true);
-        const restoredPickupEvidence = draftToPickupEvidence(chosen.pickupEvidence);
-        if (restoredPickupEvidence) {
-          setPickupEvidence(restoredPickupEvidence);
-        }
-      }
-
-      hydratedRef.current = serviceId;
-    };
-
-    void run();
-    return () => {
-      cancelled = true;
-    };
-  }, [serviceId, backendDraftFetched, backendDraft, backendDraftUpdatedAt, isTerminalStatus, service, isServiceRefetching, isServiceStartedRaw, isTransfer]);
-
-  // Retomada depois da confirmação: o formulário já enviado não volta (o envio é POST
-  // e duplicaria as respostas). Espera o serviço carregar com as respostas gravadas.
-  useEffect(() => {
-    if (retomadaPosConfirmacao !== serviceId) return;
-    if (!formAnsweredOnServer(service)) return;
-    setFormState(prev => (prev.formCompleted ? prev : { ...prev, formCompleted: true }));
-  }, [retomadaPosConfirmacao, serviceId, service]);
+  // Persistência do rascunho: hidratação e retomada (o auto-save vem depois do upload incremental).
+  const { hydratedRef, saveBackendDraft } = useParadaRascunho({
+    serviceId,
+    service,
+    isServiceRefetching,
+    isServiceStartedRaw,
+    isTransfer,
+    isTerminalStatus,
+    linesFetchedRef,
+    skipNextRecipientAutofillRef,
+    setRecipient,
+    setObservation,
+    setChecklist,
+    setPhotos,
+    setSignatureState,
+    setPaymentAmount,
+    setPaymentMethod,
+    setEtapa,
+    setDelivered,
+    setFormState,
+    setTransferLeg,
+    setPickupDone,
+    setPickupEvidence,
+  });
 
   // Auto-upload incremental de fotos. Detecta assets adicionados ao array de fotos
   // (via MultiPhotoPicker ou diretamente via setPhotos) que ainda não têm `__s3Url`,
@@ -929,87 +784,10 @@ export function ParadaProvider({ children, serviceId, rotaId }: ParadaProviderPr
       });
   }, [signature, serviceId, isTerminalStatus]);
 
-  // Auto-save com debounce. Só roda depois da hidratação estar completa para o
-  // serviceId atual. Persiste local imediatamente; backend com debounce de 800ms.
-  // `finalizing` corta TUDO — durante o handleFinalizar o status do service vai virar
-  // COMPLETED e qualquer save em andamento causaria erro/no-op. Cleanup limpa o timer.
-  useEffect(() => {
-    if (!serviceId) return;
-    if (hydratedRef.current !== serviceId) return;
-    if (isTerminalStatus) return;
-    if (finalizing) return;
-
-    const photoUrls = (photos as { uri: string; __s3Url?: string }[])
-      .map(p => p.__s3Url ?? (p.uri.startsWith('http') ? p.uri : undefined))
-      .filter((u): u is string => !!u);
-
-    const sigUrl = signature && signature.startsWith('http') ? signature : undefined;
-    const cents = paymentAmount ? parseBRLToCents(paymentAmount) : null;
-
-    // Deriva de `recipientToDraft` em vez de repetir campo a campo (`!!recipient.nome`
-    // sozinho já perdeu `relationCode`/`relationLabel` uma vez): quando `recipientType`
-    // é a ÚNICA coisa que a empresa pede (ex.: "Ninguém acompanhou", tudo o mais HIDDEN),
-    // o motorista só preenche a relação — sem isto, `hasContent` fica falso e o draft
-    // nunca é gravado, perdendo a única evidência que existe se o app morrer aqui.
-    const recipientDraft = recipientToDraft(recipient);
-    const hasRecipientContent = draftHasAnyValue(recipientDraft);
-
-    const hasContent =
-      hasRecipientContent ||
-      !!observation ||
-      photoUrls.length > 0 ||
-      !!sigUrl ||
-      (cents !== null && cents > 0) ||
-      !!paymentMethod ||
-      Object.keys(formState.formAnswersMap).length > 0 ||
-      // TRANSFER: a perna/coleta concluída é conteúdo relevante (mesmo sem recebedor),
-      // para retomar a perna de entrega após crash.
-      (isTransfer && (pickupDone || transferLeg === 'delivery'));
-
-    if (!hasContent) return;
-
-    const draft: ServiceDraftData = {
-      recipient: recipientDraft,
-      observation: observation || undefined,
-      photoUrls: photoUrls.length > 0 ? photoUrls : undefined,
-      signatureUrl: sigUrl,
-      paymentAmountCents: cents !== null && cents > 0 ? cents : undefined,
-      paymentMethod: paymentMethod ?? undefined,
-      etapa,
-      checklist,
-      formAnswers:
-        Object.keys(formState.formAnswersMap).length > 0 ? formState.formAnswersMap : undefined,
-      // TRANSFER: estado do wizard de 2 pernas + snapshot da evidência da origem.
-      ...(isTransfer
-        ? {
-            transferLeg,
-            pickupDone,
-            pickupEvidence: pickupEvidence ? pickupEvidenceToDraft(pickupEvidence) : undefined,
-          }
-        : {}),
-    };
-
-    // Local: gravação síncrona-rápida (cache para hidratar sem flicker / offline).
-    const localDraft: ParadaDraft = { ...draft, localUpdatedAt: Date.now() };
-    void saveParadaDraft(serviceId, localDraft);
-
-    // Backend: debounced fire-and-forget. Falhas só são logadas (vide useSaveServiceDraft).
-    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
-    saveTimerRef.current = setTimeout(() => {
-      saveBackendDraft({
-        id: serviceId,
-        draft: { ...draft, clientDraftUpdatedAt: new Date().toISOString() },
-      });
-    }, SAVE_DEBOUNCE_MS);
-
-    return () => {
-      if (saveTimerRef.current) {
-        clearTimeout(saveTimerRef.current);
-        saveTimerRef.current = null;
-      }
-    };
-  }, [
+  useParadaRascunhoAutoSave({
     serviceId,
+    hydratedRef,
+    saveBackendDraft,
     isTerminalStatus,
     finalizing,
     recipient,
@@ -1020,13 +798,12 @@ export function ParadaProvider({ children, serviceId, rotaId }: ParadaProviderPr
     paymentMethod,
     etapa,
     checklist,
-    formState.formAnswersMap,
-    saveBackendDraft,
+    formAnswersMap: formState.formAnswersMap,
     isTransfer,
     transferLeg,
     pickupDone,
     pickupEvidence,
-  ]);
+  });
 
   // Função de reset
   const resetState = useCallback(() => {
