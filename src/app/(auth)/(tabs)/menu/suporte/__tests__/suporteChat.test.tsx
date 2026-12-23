@@ -388,6 +388,20 @@ describe('socket', () => {
             jest.useRealTimers();
         }
     });
+
+    it('digitação: sair da tela digitando cancela o stop de 3 s (o socket já foi descartado)', async () => {
+        jest.useFakeTimers();
+        try {
+            await montar();
+            act(() => mockChatInput.props!.onTyping(true));
+            act(() => renderer.unmount());
+            renderer = undefined as never;
+            act(() => jest.advanceTimersByTime(3000));
+            expect(mockTypingStop).not.toHaveBeenCalled();
+        } finally {
+            jest.useRealTimers();
+        }
+    });
 });
 
 describe('rascunho', () => {

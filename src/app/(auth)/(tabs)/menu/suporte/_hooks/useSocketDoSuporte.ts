@@ -141,6 +141,16 @@ export function useSocketDoSuporte({
 
   const typingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  // Saiu da tela digitando: só cancela o stop agendado, sem emitir. Os efeitos do `useChatWebSocket`
+  // vêm antes deste no mesmo componente, então a limpeza deles roda antes e o socket já foi descartado
+  // aqui: o `emitTypingStop` não teria por onde sair.
+  useEffect(
+    () => () => {
+      if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
+    },
+    [],
+  );
+
   const handleTyping = useCallback(
     (isTyping: boolean) => {
       if (!chatId || !isConnected) return;
