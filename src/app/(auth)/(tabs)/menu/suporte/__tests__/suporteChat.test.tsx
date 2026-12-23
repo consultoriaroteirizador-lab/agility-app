@@ -358,6 +358,42 @@ describe('socket', () => {
         expect(mockMarkRead).toHaveBeenCalledTimes(2);
     });
 
+    it('anexo próprio de volta pelo socket (senderId interno, como o servidor manda) não duplica a bolha que ainda envia', async () => {
+        // O servidor grava `senderId` = id interno do motorista e `senderKeycloakUserId` = keycloak, e faz o
+        // broadcast ANTES de responder o POST: a mensagem chega pelo socket com a bolha otimista ainda na tela.
+        useChatStore.getState().addOptimisticMessage('chat-1', {
+            id: 'temp-9',
+            chatId: 'chat-1',
+            senderId: 'kc-user',
+            senderType: 'DRIVER',
+            content: 'foto da carga',
+            attachmentUrl: 'file:///foto.jpg',
+            attachmentType: 'image',
+            status: 'SENT',
+            createdAt: minutosAtras(0),
+        } as never);
+        await montar();
+        mockMarkRead.mockClear();
+        await act(async () =>
+            mockWs.options!.onMessage({
+                ...doMotorista,
+                id: 'm20',
+                content: 'foto da carga',
+                attachmentUrl: 'https://s3.exemplo/foto.jpg?assinada',
+                attachmentType: 'image',
+                createdAt: minutosAtras(0),
+            }),
+        );
+        expect(textos().filter((x) => x === 'foto da carga')).toHaveLength(1);
+        expect(mockMarkRead).not.toHaveBeenCalled();
+
+        // A do operador também traz `senderKeycloakUserId` (o dele): entra na lista.
+        await act(async () =>
+            mockWs.options!.onMessage({ ...doSuporte, id: 'm21', senderKeycloakUserId: 'kc-op', content: 'recebi a foto', createdAt: minutosAtras(0) }),
+        );
+        expect(textos()).toContain('recebi a foto');
+    });
+
     it('histórico do join vai para o cache das mensagens', async () => {
         await montar();
         await act(async () => mockWs.options!.onHistory({ chatId: 'chat-1', messages: [doSuporte] }));
