@@ -62,8 +62,13 @@ export function useSocketDoSuporte({
         currentUserSenderId,
       });
 
-      // Não adicionar mensagens enviadas pelo próprio usuário (já estão como otimistas)
-      if (currentUserSenderId && String(wsMessage.senderId) === String(currentUserSenderId)) {
+      // Não adicionar mensagens enviadas pelo próprio usuário (já estão como otimistas; a real entra
+      // no cache pelo `onSuccess` do POST). O servidor grava `senderId` = id INTERNO do motorista e
+      // `senderKeycloakUserId` = keycloak; só a otimista leva o keycloak em `senderId`.
+      const propria = wsMessage.senderKeycloakUserId
+        ? !!userId && String(wsMessage.senderKeycloakUserId) === String(userId)
+        : !!currentUserSenderId && String(wsMessage.senderId) === String(currentUserSenderId);
+      if (propria) {
         console.log('[handleNewMessage] Ignorando mensagem própria - já existe como otimista');
         return;
       }
@@ -140,6 +145,16 @@ export function useSocketDoSuporte({
   }, [isConnected, chatId, messagesFromAPI, markAsReadWS]);
 
   const typingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Saiu da tela digitando: só cancela o stop agendado, sem emitir. Os efeitos do `useChatWebSocket`
+  // vêm antes deste no mesmo componente, então a limpeza deles roda antes e o socket já foi descartado
+  // aqui: o `emitTypingStop` não teria por onde sair.
+  useEffect(
+    () => () => {
+      if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
+    },
+    [],
+  );
 
   const handleTyping = useCallback(
     (isTyping: boolean) => {

@@ -13,7 +13,6 @@ export const StopActions = ({
     isCompleted,
     isCanceled,
     hasArrivedAtLocation,
-    hasOtherServiceInProgress,
     canStartService,
     startBlockReason,
     canCompleteRouting,

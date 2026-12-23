@@ -146,7 +146,6 @@ jest.mock('../_hooks/useUserLocation', () => ({ useUserLocation: () => ({ userLo
 const mockAcoesTela = {
     handleGoToLocation: jest.fn(),
     handleStartAttendance: jest.fn(),
-    handleMarkAsFailed: jest.fn(),
     handleStartService: jest.fn(),
     isStarting: false,
     isStartingAttendance: false,
@@ -154,7 +153,6 @@ const mockAcoesTela = {
 const mockAcoesParada = {
     handleGoToLocation: jest.fn(),
     handleStartAttendance: jest.fn(async () => true),
-    handleMarkAsFailed: jest.fn(),
     handleStartService: jest.fn(),
     isStarting: true,
     isStartingAttendance: true,

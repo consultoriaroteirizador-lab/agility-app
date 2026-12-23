@@ -19,6 +19,15 @@ export function serviceTypeLabelDe(service: Pick<ServiceResponse, 'serviceType'>
   return typeMap[service.serviceType as ServiceType] ?? service.serviceType ?? 'Serviço';
 }
 
+/**
+ * Texto do endereço, ou null quando não há endereço (nem campo preenchido). O `formatAddress` nunca devolve
+ * null: sem endereço ele devolve "Endereço não informado", e o `??` do chamador nunca chegava ao fallback.
+ */
+export function enderecoOuNull(address: AddressResponse | null | undefined): string | null {
+  if (!address) return null;
+  return formatAddress(address) || null;
+}
+
 /** O que a tela genérica da parada mostra do pedido: cliente, endereço, janela e destino do GPS. */
 export function exibicaoDaParada(
   service: ServiceResponse,
@@ -26,7 +35,7 @@ export function exibicaoDaParada(
   serviceTypeLabel: string,
 ) {
   const customerName = service.fantasyName ?? service.responsible ?? 'Cliente';
-  const addressText = formatAddress(service?.address)
+  const addressText = enderecoOuNull(service?.address)
     ?? address?.formattedAddress
     ?? (service.addressId ? `Endereço ID: ${service.addressId}` : 'Endereço não disponível');
   // Fallback vazio (não '--:--') p/ não exibir horário quando não há ETA.

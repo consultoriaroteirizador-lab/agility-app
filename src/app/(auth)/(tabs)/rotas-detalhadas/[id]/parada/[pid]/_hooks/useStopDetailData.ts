@@ -25,7 +25,7 @@ export function useStopDetailData(routeId: string, serviceId: string) {
   const compartimentoDe = useCompartimentoDe(routeId);
 
   // Fetch service data
-  const { service, isLoading, refetch } = useFindOneService(serviceId || '');
+  const { service, isLoading } = useFindOneService(serviceId || '');
   const { services: allServices, isLoading: isLoadingServices } = useFindServicesByRoutingId(routeId || '');
   // A confirmação de concluir a rota lista o que ainda volta com a motorista (rodada 09/10/2026).
   const { pendentes } = usePendingReturns(routeId || '');
@@ -95,7 +95,6 @@ export function useStopDetailData(routeId: string, serviceId: string) {
     compartimentoDe,
     service,
     isLoading,
-    refetch,
     isLoadingServices,
     textoConcluir,
     pedidosDaParada,

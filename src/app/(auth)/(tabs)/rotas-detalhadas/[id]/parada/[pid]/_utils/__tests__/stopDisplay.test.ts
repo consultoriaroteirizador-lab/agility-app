@@ -1,6 +1,6 @@
 import type { ServiceResponse } from '@/domain/agility/service/dto';
 
-import { exibicaoDaParada, serviceTypeLabelDe } from '../stopDisplay';
+import { enderecoOuNull, exibicaoDaParada, serviceTypeLabelDe } from '../stopDisplay';
 
 const servico = (over: Partial<ServiceResponse> = {}) =>
   ({
@@ -50,8 +50,38 @@ describe('exibicaoDaParada', () => {
     const exibicao = exibicaoDaParada(servico({ address: null }), buscado, 'Entrega');
     expect(exibicao.latitude).toBe(-23);
     expect(exibicao.longitude).toBe(-46);
-    // Comportamento de hoje: `formatAddress(null)` devolve "Endereço não informado" (nunca
-    // null), então o título não usa o endereço buscado nem os fallbacks seguintes.
-    expect(exibicao.addressText).toBe('Endereço não informado');
+    // O título mostra o endereço buscado por `addressId` (antes ficava "Endereço não informado").
+    expect(exibicao.addressText).toBe('Rua B, 20');
+  });
+
+  it('título usa o endereço do próprio pedido quando ele existe', () => {
+    const buscado = { formattedAddress: 'Rua B, 20', latitude: -23, longitude: -46 };
+    expect(exibicaoDaParada(servico(), buscado, 'Entrega').addressText).toBe('Rua A, 10');
+  });
+
+  it('sem endereço no pedido nem buscado: "Endereço ID: …" e depois "Endereço não disponível"', () => {
+    expect(exibicaoDaParada(servico({ address: null, addressId: 'a9' } as never), null, 'Entrega').addressText).toBe('Endereço ID: a9');
+    expect(exibicaoDaParada(servico({ address: null }), null, 'Entrega').addressText).toBe('Endereço não disponível');
+  });
+
+  it('endereço do pedido sem nenhum campo preenchido conta como ausente', () => {
+    const buscado = { formattedAddress: 'Rua B, 20', latitude: -23, longitude: -46 };
+    expect(exibicaoDaParada(servico({ address: {} as never }), buscado, 'Entrega').addressText).toBe('Rua B, 20');
+  });
+});
+
+describe('enderecoOuNull', () => {
+  it('sem endereço: null (o `formatAddress` devolveria "Endereço não informado")', () => {
+    expect(enderecoOuNull(null)).toBeNull();
+    expect(enderecoOuNull(undefined)).toBeNull();
+  });
+
+  it('endereço sem nenhum campo: null', () => {
+    expect(enderecoOuNull({} as never)).toBeNull();
+  });
+
+  it('com endereço: o texto do `formatAddress`', () => {
+    expect(enderecoOuNull({ formattedAddress: 'Av. X, 1' } as never)).toBe('Av. X, 1');
+    expect(enderecoOuNull({ street: 'Rua A', number: '10' } as never)).toBe('Rua A, 10');
   });
 });
