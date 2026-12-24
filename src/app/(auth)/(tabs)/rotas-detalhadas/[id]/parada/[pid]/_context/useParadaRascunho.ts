@@ -88,6 +88,12 @@ export function useParadaRascunho({
   // Garante que (a) só hidratamos uma vez por troca de parada e
   //            (b) edições do usuário após hidratação não são sobrescritas.
   const hydratedRef = useRef<string | null>(null);
+  // serviceId cujo estado restaurado é o rascunho que o servidor já tem (ver `useParadaRascunhoAutoSave`).
+  const linhaDeBaseRef = useRef<string | null>(null);
+  // Conta as hidratações. Sobe junto com os setters do restaurado (mesmo render), e o auto-save depende dele: sem
+  // isso, uma hidratação que não muda nenhum estado (nada a restaurar) não rodava o auto-save, e a linha de base
+  // ficava para a primeira edição do motorista, que não era gravada.
+  const [hidratacao, setHidratacao] = useState(0);
 
   // serviceId cuja hidratação voltou numa etapa posterior à confirmação (ver `draftResume`).
   // Guarda o id, e não um booleano, para não precisar de reset por serviceId.
@@ -205,7 +211,10 @@ export function useParadaRascunho({
         }
       }
 
+      // Só o rascunho local mais novo que o do servidor (editado sem rede) precisa subir de novo.
+      linhaDeBaseRef.current = chosen && chosen === localDraft ? null : serviceId;
       hydratedRef.current = serviceId;
+      setHidratacao((n) => n + 1);
     };
 
     void run();
@@ -247,6 +256,6 @@ export function useParadaRascunho({
     setFormState(prev => (prev.formCompleted ? prev : { ...prev, formCompleted: true }));
   }, [retomadaPosConfirmacao, serviceId, service, setFormState]);
 
-  return { hydratedRef, saveBackendDraft };
+  return { hydratedRef, linhaDeBaseRef, hidratacao, saveBackendDraft };
 }
 

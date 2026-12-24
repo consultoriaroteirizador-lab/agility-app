@@ -123,7 +123,7 @@ export function ParadaProvider({ children, serviceId, rotaId }: ParadaProviderPr
   });
 
   // Efeitos 6, 7 e 8.
-  const { hydratedRef, saveBackendDraft } = useParadaRascunho({
+  const { hydratedRef, linhaDeBaseRef, hidratacao, saveBackendDraft } = useParadaRascunho({
     serviceId,
     service,
     isServiceRefetching,
@@ -153,9 +153,12 @@ export function ParadaProvider({ children, serviceId, rotaId }: ParadaProviderPr
   useParadaRascunhoAutoSave({
     serviceId,
     hydratedRef,
+    linhaDeBaseRef,
+    hidratacao,
     saveBackendDraft,
     isTerminalStatus,
     finalizing,
+    showSuccess,
     recipient,
     observation,
     photos,
