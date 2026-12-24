@@ -33,11 +33,12 @@ jest.mock('@/domain/agility/service/serviceUploadUtils', () => ({
 }));
 
 let mockService: Record<string, unknown> = {};
+let mockBackendDraft: { draft: unknown; draftUpdatedAt: string | null; isFetched: boolean } = { draft: null, draftUpdatedAt: null, isFetched: true };
 jest.mock('@/domain/agility/service/useCase', () => ({
     useFindOneService: () => ({ service: mockService, isLoading: false, isError: false, isRefetching: false }),
     useFindServicesByRoutingId: () => ({ services: [] }),
     useCheckLine: () => ({ checkLineAsync: jest.fn() }),
-    useGetServiceDraft: () => ({ draft: null, draftUpdatedAt: null, isFetched: true }),
+    useGetServiceDraft: () => mockBackendDraft,
     useSaveServiceDraft: () => ({ saveDraft: (...a: unknown[]) => mockSaveBackendDraft(...a) }),
 }));
 jest.mock('@/domain/agility/address/useCase', () => ({ useFindOneAddress: () => ({ address: null }) }));
@@ -124,6 +125,7 @@ describe('ParadaContext: caracterização antes da quebra em hooks', () => {
         jest.clearAllMocks();
         mockService = { ...ENTREGA };
         mockLoadDraft.mockResolvedValue(null);
+        mockBackendDraft = { draft: null, draftUpdatedAt: null, isFetched: true };
         mockClearRemoteDraft.mockResolvedValue(undefined);
         client = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity, retry: false } } });
     });
@@ -269,6 +271,33 @@ describe('ParadaContext: caracterização antes da quebra em hooks', () => {
 
         // A retomada pós-confirmação (`deliveredFromDraftEtapa`) depende do rascunho com etapa ≥ 3: recarregar o app
         // no check depois de "Entreguei" volta ao check, mesmo antes de o motorista preencher qualquer coisa.
+        // Teste no navegador (23/12/2026): reabrir a parada regravava no servidor o rascunho que acabara de vir dele.
+        it('rascunho restaurado do servidor não é regravado; a primeira edição grava', async () => {
+            mockBackendDraft = {
+                draft: { recipient: { nome: 'Maria', tipoDocumento: 'RG' }, observation: 'portão azul', etapa: 2 },
+                draftUpdatedAt: new Date().toISOString(),
+                isFetched: true,
+            };
+            await montar();
+            expect(ctx.observation).toBe('portão azul');
+            await esperar(900);
+            expect(mockSaveLocalDraft).not.toHaveBeenCalled();
+            expect(mockSaveBackendDraft).not.toHaveBeenCalled();
+
+            act(() => ctx.setObservation('portão verde'));
+            await esperar(900);
+            expect(mockSaveBackendDraft).toHaveBeenCalledTimes(1);
+            expect(mockSaveBackendDraft.mock.calls[0][0].draft).toMatchObject({ observation: 'portão verde' });
+        });
+
+        it('rascunho do aparelho mais novo que o do servidor sobe uma vez depois de restaurado', async () => {
+            mockLoadDraft.mockResolvedValue({ localUpdatedAt: Date.now(), observation: 'sem sinal', etapa: 2 });
+            await montar();
+            await esperar(900);
+            expect(mockSaveBackendDraft).toHaveBeenCalledTimes(1);
+            expect(mockSaveBackendDraft.mock.calls[0][0].draft).toMatchObject({ observation: 'sem sinal' });
+        });
+
         it('etapa ≥ 3 (motorista já confirmou) grava mesmo sem nada preenchido', async () => {
             await montar();
             act(() => ctx.setEtapa(3));

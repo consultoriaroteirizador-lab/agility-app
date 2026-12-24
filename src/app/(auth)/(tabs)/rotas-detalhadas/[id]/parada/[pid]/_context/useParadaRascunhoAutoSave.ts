@@ -17,9 +17,18 @@ interface UseParadaRascunhoAutoSaveParams {
   serviceId: string;
   /** Devolvida por `useParadaRascunho`: o auto-save só começa depois da hidratação do serviceId atual. */
   hydratedRef: MutableRefObject<string | null>;
+  /**
+   * Devolvida por `useParadaRascunho`: serviceId cujo rascunho restaurado já é o do servidor. A primeira passada
+   * depois da hidratação só registra o conteúdo, sem gravar (reabrir a parada não regrava o mesmo rascunho).
+   */
+  linhaDeBaseRef: MutableRefObject<string | null>;
+  /** Contador de hidratações de `useParadaRascunho`: garante uma passada do auto-save logo depois de cada uma. */
+  hidratacao: number;
   saveBackendDraft: ReturnType<typeof useSaveServiceDraft>['saveDraft'];
   isTerminalStatus: boolean;
   finalizing: boolean;
+  /** Conclusão deu certo: o rascunho deste serviceId não é mais gravado (a tela pode sair antes do `resetState`). */
+  showSuccess: boolean;
   recipient: RecipientData;
   observation: string;
   photos: ImagePicker.ImagePickerAsset[];
@@ -43,9 +52,12 @@ interface UseParadaRascunhoAutoSaveParams {
 export function useParadaRascunhoAutoSave({
   serviceId,
   hydratedRef,
+  linhaDeBaseRef,
+  hidratacao,
   saveBackendDraft,
   isTerminalStatus,
   finalizing,
+  showSuccess,
   recipient,
   observation,
   photos,
@@ -63,6 +75,13 @@ export function useParadaRascunhoAutoSave({
   'use no memo';
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const SAVE_DEBOUNCE_MS = 800;
+  // Último conteúdo que o servidor tem (enviado ou restaurado dele). Conteúdo igual não é gravado de novo: o efeito
+  // também roda quando só a identidade de um objeto muda.
+  const ultimoNoServidorRef = useRef<{ serviceId: string; chave: string } | null>(null);
+  // serviceId concluído com sucesso cujo status terminal ainda não chegou. Liga quando `showSuccess` sobe e solta
+  // quando o status vira terminal (dali em diante ele mesmo bloqueia, e "Reabrir parada" volta a gravar).
+  const concluidoRef = useRef<string | null>(null);
+  const sucessoAnteriorRef = useRef(false);
 
   // Auto-save com debounce. Só roda depois da hidratação estar completa para o
   // serviceId atual. Persiste local imediatamente; backend com debounce de 800ms.
@@ -70,8 +89,14 @@ export function useParadaRascunhoAutoSave({
   // COMPLETED e qualquer save em andamento causaria erro/no-op. Cleanup limpa o timer.
   useEffect(() => {
     if (!serviceId) return;
+    if (showSuccess && !sucessoAnteriorRef.current) concluidoRef.current = serviceId;
+    sucessoAnteriorRef.current = showSuccess;
+    if (isTerminalStatus) {
+      if (concluidoRef.current === serviceId) concluidoRef.current = null;
+      return;
+    }
+    if (concluidoRef.current === serviceId) return;
     if (hydratedRef.current !== serviceId) return;
-    if (isTerminalStatus) return;
     if (finalizing) return;
 
     const photoUrls = (photos as { uri: string; __s3Url?: string }[])
@@ -105,8 +130,6 @@ export function useParadaRascunhoAutoSave({
       // para retomar a perna de entrega após crash.
       (isTransfer && (pickupDone || transferLeg === 'delivery'));
 
-    if (!hasContent) return;
-
     const draft: ServiceDraftData = {
       recipient: recipientDraft,
       observation: observation || undefined,
@@ -128,6 +151,16 @@ export function useParadaRascunhoAutoSave({
         : {}),
     };
 
+    const chave = JSON.stringify(draft);
+    if (linhaDeBaseRef.current === serviceId) {
+      linhaDeBaseRef.current = null;
+      ultimoNoServidorRef.current = { serviceId, chave };
+      return;
+    }
+    if (!hasContent) return;
+    const ultimo = ultimoNoServidorRef.current;
+    if (ultimo?.serviceId === serviceId && ultimo.chave === chave) return;
+
     // Local: gravação síncrona-rápida (cache para hidratar sem flicker / offline).
     const localDraft: ParadaDraft = { ...draft, localUpdatedAt: Date.now() };
     void saveParadaDraft(serviceId, localDraft);
@@ -135,6 +168,7 @@ export function useParadaRascunhoAutoSave({
     // Backend: debounced fire-and-forget. Falhas só são logadas (vide useSaveServiceDraft).
     if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
     saveTimerRef.current = setTimeout(() => {
+      ultimoNoServidorRef.current = { serviceId, chave };
       saveBackendDraft({
         id: serviceId,
         draft: { ...draft, clientDraftUpdatedAt: new Date().toISOString() },
@@ -151,6 +185,7 @@ export function useParadaRascunhoAutoSave({
     serviceId,
     isTerminalStatus,
     finalizing,
+    showSuccess,
     recipient,
     observation,
     photos,
@@ -165,7 +200,9 @@ export function useParadaRascunhoAutoSave({
     transferLeg,
     pickupDone,
     pickupEvidence,
-    // Estável (ref): entra só porque vem de fora deste hook.
+    hidratacao,
+    // Estáveis (refs): entram só porque vêm de fora deste hook.
     hydratedRef,
+    linhaDeBaseRef,
   ]);
 }
