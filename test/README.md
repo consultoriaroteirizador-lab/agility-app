@@ -141,4 +141,5 @@ Medido em 23/12/2026, na branch `test/menos-mock-mais-contrato`:
 - 127 dos 269 arquivos de teste ainda fazem `jest.mock` de algum módulo interno. Ao todo são 531 chamadas
   (eram 540). A maior parte são as superfícies de UI e a fila offline listadas acima.
 - 28 arquivos ainda mockam um `@/domain/agility/*/useCase` (eram 32), e 13 mockam `@/api/apiConfig`. São os
-  candidatos à camada HTTP. Comece pelos fluxos que gravam no servidor: insucesso, retorno, transferência e login.
+  candidatos à camada HTTP. Comece pelos fluxos que gravam no servidor: insucesso, retorno e transferência. O login já está na camada HTTP
+  (`src/app/(public)/LoginScreen/__tests__/loginHttp.test.tsx`, com o servidor falso no `apiIdentity`).
