@@ -11,7 +11,7 @@ import { Modal } from 'react-native';
 
 import { onlineManager } from '@tanstack/react-query';
 import { router } from 'expo-router';
-import { act } from 'react-test-renderer';
+import { act, type ReactTestInstance } from 'react-test-renderer';
 
 import { Toast } from '@/components/Toast/Toast';
 import { OFERTA_INDISPONIVEL, SEM_TRANSMITIR } from '@/services/offer/acceptOfferError';
@@ -54,6 +54,8 @@ const OFERTA = { id: 'o1', code: 'R-1', offerExpiresAt: null, totalServices: 3, 
 const ACEITE = '/routings/:id/accept';
 const DIVULGADAS = '/routings/broadcasting';
 
+// findByType(Modal) não compila: duas cópias divergentes de @types/react (ver ChatInput.test.tsx).
+const ModalType = Modal as unknown as Parameters<ReactTestInstance['findByType']>[0];
 const http = setupFakeApi();
 
 beforeEach(() => {
@@ -125,7 +127,7 @@ it('online, motorista sem transmitir (400 DRIVER_NOT_TRANSMITTING): orienta, env
     expect(mockShowToast).toHaveBeenCalledWith({ message: SEM_TRANSMITIR, type: 'error', position: 'top' });
     expect(mockRequestCurrentPosition).toHaveBeenCalledTimes(1);
 
-    const popup = root.findByType(Modal);
+    const popup = root.findByType(ModalType);
     expect(popup.props.visible).toBe(true);
     // O <Toast /> da raiz fica atrás do Modal nativo: sem um dentro dele, a orientação não aparece.
     expect(popup.findAllByType(Toast)).toHaveLength(1);
@@ -134,7 +136,7 @@ it('online, motorista sem transmitir (400 DRIVER_NOT_TRANSMITTING): orienta, env
     http.on('POST', ACEITE, ok({ ...OFERTA, status: 'ASSIGNED' }));
     await aceitar();
     expect(mockShowToast).toHaveBeenLastCalledWith({ message: 'Rota aceita com sucesso', type: 'success' });
-    expect(root.findByType(Modal).props.visible).toBe(false);
+    expect(root.findByType(ModalType).props.visible).toBe(false);
 });
 
 it('online, recusado por outro motivo: não pede a posição e a oferta sai do popup', async () => {
@@ -146,5 +148,5 @@ it('online, recusado por outro motivo: não pede a posição e a oferta sai do p
     await aceitar();
     expect(mockRequestCurrentPosition).not.toHaveBeenCalled();
     expect(mockShowToast).toHaveBeenCalledWith({ message: 'Sua CNH está vencida.', type: 'error' });
-    expect(root.findByType(Modal).props.visible).toBe(false);
+    expect(root.findByType(ModalType).props.visible).toBe(false);
 });
