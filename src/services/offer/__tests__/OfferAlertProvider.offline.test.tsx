@@ -12,7 +12,7 @@ import { onlineManager } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import { act } from 'react-test-renderer';
 
-import { OFERTA_INDISPONIVEL } from '@/services/offer/acceptOfferError';
+import { OFERTA_INDISPONIVEL, SEM_TRANSMITIR } from '@/services/offer/acceptOfferError';
 import { fail, ok, setupFakeApi } from '@test/http/fakeApi';
 import { flush, renderWithProviders } from '@test/render';
 
@@ -32,6 +32,10 @@ jest.mock('@/components', () => {
     };
     return { Box: casca, Button: button, Text: casca, TextButton: button };
 });
+const mockRequestCurrentPosition = jest.fn(async () => undefined);
+jest.mock('@/services/location/backgroundLocationService', () => ({
+    requestCurrentPosition: () => mockRequestCurrentPosition(),
+}));
 jest.mock('expo-router', () => ({ router: { push: jest.fn() } }));
 jest.mock('@/hooks', () => ({ useAppSafeArea: () => ({ bottom: 0, top: 0 }) }));
 const mockShowToast = jest.fn();
@@ -107,4 +111,28 @@ it('online, oferta já tomada (409 OFFER_NOT_AVAILABLE): frase amigável pelo c�
     expect(mockShowToast).toHaveBeenCalledWith({ message: OFERTA_INDISPONIVEL, type: 'error' });
     expect(router.push).not.toHaveBeenCalled();
     expect(http.callsTo('GET', DIVULGADAS).length).toBeGreaterThan(buscasAntes);
+});
+
+it('online, motorista sem transmitir (400 DRIVER_NOT_TRANSMITTING): orienta, envia a posição na hora e a oferta fica no popup', async () => {
+    http.on('POST', ACEITE, fail(400, 'DRIVER_NOT_TRANSMITTING', 'texto do servidor'));
+    await abrirPopup();
+
+    await aceitar();
+
+    expect(mockShowToast).toHaveBeenCalledWith({ message: SEM_TRANSMITIR, type: 'error' });
+    expect(mockRequestCurrentPosition).toHaveBeenCalledTimes(1);
+
+    // A oferta continua no popup: a segunda tentativa, já transmitindo, aceita.
+    http.on('POST', ACEITE, ok({ ...OFERTA, status: 'ASSIGNED' }));
+    await aceitar();
+    expect(mockShowToast).toHaveBeenLastCalledWith({ message: 'Rota aceita com sucesso', type: 'success' });
+});
+
+it('online, recusado por outro motivo: não pede a posição e a oferta sai do popup', async () => {
+    http.on('POST', ACEITE, fail(400, 'BAD_REQUEST', 'Sua CNH está vencida.'));
+    await abrirPopup();
+
+    await aceitar();
+    expect(mockRequestCurrentPosition).not.toHaveBeenCalled();
+    expect(mockShowToast).toHaveBeenCalledWith({ message: 'Sua CNH está vencida.', type: 'error' });
 });
