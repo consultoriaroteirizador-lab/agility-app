@@ -7,6 +7,7 @@ import { router } from 'expo-router';
 import { erroTransitorio } from '@/api/apiErrorMessage';
 import { useUserLocation } from '@/app/(auth)/(tabs)/rotas-detalhadas/[id]/parada/[pid]/_hooks/useUserLocation';
 import { Box, Button, Text, TextButton } from '@/components';
+import { Toast } from '@/components/Toast/Toast';
 import { useFindOneDriver } from '@/domain/agility/driver/useCase';
 import { segundosAteExpirar } from '@/domain/agility/offer/offerExpiry';
 import {
@@ -25,7 +26,7 @@ import { resumoDaOferta } from '@/domain/agility/offer/resumoOferta';
 import { payloadDeAceite, useAcceptRouting, useFindBroadcastingRoutings } from '@/domain/agility/routing/useCase';
 import { useAppSafeArea } from '@/hooks';
 import { useAuthCredentialsService } from '@/services/authCredentials/useAuthCredentialsService';
-import { KEY_OFERTAS, desfechoDoAceite } from '@/services/offer/acceptOfferError';
+import { KEY_OFERTAS, desfechoDoAceite, recusadoPorNaoTransmitir } from '@/services/offer/acceptOfferError';
 import { avisarSeSemInternet } from '@/services/offline/runOrQueue';
 import { useToastService } from '@/services/Toast/useToast';
 import { measure } from '@/theme';
@@ -220,13 +221,16 @@ export function OfferAlertProvider({ children }: { children: React.ReactNode }) 
     } catch (error: unknown) {
       // Erro transitório (rede OU 5xx do servidor): o estado da oferta não
       // mudou de verdade — ela continua válida, fica na fila para tentar de
-      // novo. Uma resposta definitiva do servidor (409 tomada, 400 regra): sai
-      // da fila.
-      if (!erroTransitorio(error)) setOffers((list) => dropOffer(list, offerId));
+      // novo. Falta de transmissão também: o motorista liga a localização e
+      // tenta de novo. Uma resposta definitiva do servidor (409 tomada, 400
+      // regra): sai da fila.
+      const continuaNoPopup = erroTransitorio(error) || recusadoPorNaoTransmitir(error);
+      if (!continuaNoPopup) setOffers((list) => dropOffer(list, offerId));
       const { mensagem, ofertaFora } = desfechoDoAceite(error);
       // Oferta retirada, vencida ou tomada (M2 do item 7): a lista recarrega já, sem esperar o poll.
       if (ofertaFora) void queryClient.invalidateQueries({ queryKey: [...KEY_OFERTAS] });
-      showToast({ message: mensagem, type: 'error' });
+      // Com o popup aberto, no topo: embaixo cobriria o "Aceitar".
+      showToast({ message: mensagem, type: 'error', ...(continuaNoPopup ? { position: 'top' as const } : {}) });
     }
   }, [current, acceptRoutingAsync, userLocation, showToast, queryClient]);
 
@@ -312,6 +316,8 @@ export function OfferAlertProvider({ children }: { children: React.ReactNode }) 
               </>
             )}
           </Box>
+          {/* O <Toast /> da raiz fica atrás do Modal nativo: sem este, o motivo da recusa não aparece. */}
+          <Toast />
         </Box>
       </Modal>
     </OfferAlertContext.Provider>
