@@ -13,8 +13,8 @@ import { onlineManager } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import { act } from 'react-test-renderer';
 
-import { OFERTA_INDISPONIVEL, SEM_TRANSMITIR } from '@/services/offer/acceptOfferError';
 import { Toast } from '@/components/Toast/Toast';
+import { OFERTA_INDISPONIVEL, SEM_TRANSMITIR } from '@/services/offer/acceptOfferError';
 import { fail, ok, setupFakeApi } from '@test/http/fakeApi';
 import { flush, renderWithProviders } from '@test/render';
 
