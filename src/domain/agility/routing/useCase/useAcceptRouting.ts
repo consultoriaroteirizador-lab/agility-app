@@ -2,6 +2,8 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 
 import type { BaseResponse } from '@/api'
 import { KEY_ROUTINGS } from '@/domain/queryKeys'
+import { requestCurrentPosition } from '@/services/location/backgroundLocationService'
+import { recusadoPorNaoTransmitir } from '@/services/offer/acceptOfferError'
 import type { Id } from '@/types/base'
 
 import type { AcceptRoutingRequest, RoutingResponse } from '../dto'
@@ -52,6 +54,8 @@ export function useAcceptRouting(options?: UseAcceptRoutingOptions) {
             // mostrando a oferta como se ainda estivesse disponível.
             queryClient.invalidateQueries({ queryKey: [KEY_ROUTINGS, 'broadcasting'] })
             queryClient.invalidateQueries({ queryKey: [KEY_ROUTINGS, 'my-routings'] })
+            // Envia a posição já, para a próxima tentativa passar sem esperar o heartbeat de 60 s. Nunca rejeita.
+            if (recusadoPorNaoTransmitir(error)) void requestCurrentPosition()
             options?.onError?.(error)
         },
     })
